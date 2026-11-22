@@ -313,3 +313,4 @@ Track completed reviews and whether feedback has been submitted to the module ma
 | ✅ | pltech-kumatimer | v2.9.0 | 2026-11-19 | [review](pltech-kumatimer/review-pltech-kumatimer-v2.9.0-20261119-142715.md) |
 | ✅ | etcaudiovisuel-onlyview | v2.0.0 | 2026-11-19 | [review](etcaudiovisuel-onlyview/review-etcaudiovisuel-onlyview-v2.0.0-20261119-142715.md) |
 | ✅ | twoloox-pandorasbox | v3.1.7 | 2026-11-19 | [review](twoloox-pandorasbox/review-twoloox-pandorasbox-v3.1.7-20261119-142715.md) |
+| ✅ | ableton-osc | v2.1.0 | 2026-11-19 | [review](ableton-osc/review-ableton-osc-v2.1.0-20261119-142715.md) |
