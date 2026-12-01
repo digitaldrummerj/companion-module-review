@@ -1,6 +1,6 @@
 # companion-module-review — guide for Claude Code
 
-This repo is the **workspace** for reviewing Bitfocus Companion modules for release approval: it produces a **ranked review report** for the maintainer. The review system itself — the orchestrator and review skills, the three review subagents, `/review-module`, and the PowerShell pipeline scripts — ships as the **`companion-module-review`** plugin in the [`bitfocus-companion-skills`](https://github.com/digitaldrummerj/bitfocus-companion-skills) marketplace, together with the companion knowledge plugins the reviewers consult. `.claude/settings.json` declares the marketplace and every plugin this workspace needs; `pwsh setup.ps1` installs any that are missing.
+This repo is the **workspace** for reviewing Bitfocus Companion modules for release approval: it produces a **ranked review report** for the maintainer. The review system itself — the orchestrator and review skills, the three review subagents, `/review-module`, and the PowerShell pipeline scripts — ships as the **`companion-module-review`** plugin in the [`bitfocus-companion-skills`](https://github.com/digitaldrummerj/bitfocus-companion-skills) marketplace, together with the companion knowledge plugins the reviewers consult. `.claude/settings.json` declares the marketplace and every plugin this workspace needs; `pwsh setup.ps1` (or `zsh setup.zsh`) installs any that are missing.
 
 ## Run a review
 
@@ -35,13 +35,13 @@ The review touches the Bitfocus developer portal only through the plugin's skill
 
 - `reviews/` — completed reviews + `TRACKER.md` (the ✅/⬜ feedback-submitted ledger; ⬜ + a local review = "don't re-review yet").
 - `companion-modules-reviewing/` — cloned modules under review (gitignored; each is its own git repo). **Never commit these.** Override with `COMPANION_MODULES_DIR`.
-- `companion-module-templates/` — official JS/TS templates the validator diffs against, chosen by the module's base API level: `companion-module-template-{js,ts}` (`main`, API 2.1+), `…-v2.0.4` (API 2.0, pinned at the 2026-08-28 commits) and `…-v1` (API 1.x, pinned) (gitignored; cloned by `setup.ps1`). Override with `COMPANION_TEMPLATES_DIR`. **Never auto-updated:** concurrent review sessions share these clones, so an automatic pull would move the reference mid-review. Refresh explicitly with the plugin's `update-templates.ps1` *between* sessions — it is the only thing that ever moves a template.
+- `companion-module-templates/` — official JS/TS templates the validator diffs against, chosen by the module's base API level: `companion-module-template-{js,ts}` (`main`, API 2.1+), `…-v2.0.4` (API 2.0, pinned at the 2026-08-28 commits) and `…-v1` (API 1.x, pinned) (gitignored; cloned by `setup.ps1` / `setup.zsh`). Override with `COMPANION_TEMPLATES_DIR`. **Never auto-updated:** concurrent review sessions share these clones, so an automatic pull would move the reference mid-review. Refresh explicitly with the plugin's `update-templates.ps1` *between* sessions — it is the only thing that ever moves a template.
 - `.claude/settings.json` — the marketplace, the enabled plugins, and the script permissions.
-- `setup.ps1` — workspace bootstrap: git hooks, plugin install, module/template directories.
+- `setup.ps1` / `setup.zsh` — workspace bootstrap (PowerShell / zsh): git hooks, plugin install, module/template directories.
 
 ## Changing the review system
 
-Edit it in the skills repo, not here: `bitfocus-companion-skills/plugins/companion-module-review/` (skills, agents, command, scripts) and the shared companion plugins next to it. To try changes before they're published, run `claude --plugin-dir ~/Development/bitfocus-companion-skills/plugins/companion-module-review` from this repo, and set `COMPANION_REVIEW_PLUGIN_DIR` to the same path for `setup.ps1`. The script tests live there too: `pwsh plugins/companion-module-review/scripts/tests/run-all.ps1` (no network needed).
+Edit it in the skills repo, not here: `bitfocus-companion-skills/plugins/companion-module-review/` (skills, agents, command, scripts) and the shared companion plugins next to it. To try changes before they're published, run `claude --plugin-dir ~/Development/bitfocus-companion-skills/plugins/companion-module-review` from this repo, and set `COMPANION_REVIEW_PLUGIN_DIR` to the same path for `setup.ps1` / `setup.zsh`. The script tests live there too: `pwsh plugins/companion-module-review/scripts/tests/run-all.ps1` (no network needed).
 
 ## Conventions
 

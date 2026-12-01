@@ -4,7 +4,7 @@ A Claude Code review system for [Bitfocus Companion](https://bitfocus.io/compani
 
 Deterministic checks (template compliance, build, lint, file/field rules) run in PowerShell scripts; the review subagents spend their attention on judgment — protocol correctness, logic, architecture.
 
-**This repo is the workspace; the review system is a plugin.** The orchestrator and review skills, the three review subagents, `/review-module`, and the PowerShell pipeline scripts ship as the **`companion-module-review`** plugin in the [`bitfocus-companion-skills`](https://github.com/digitaldrummerj/bitfocus-companion-skills) marketplace, next to the companion knowledge plugins the reviewers consult (API compliance, template compliance, actions, feedbacks, config, variables, upgrades, OSC). This repo keeps only what is specific to *your* reviews: `reviews/`, the module and template clones, `.claude/settings.json` (which marketplace and plugins to use) and `setup.ps1`.
+**This repo is the workspace; the review system is a plugin.** The orchestrator and review skills, the three review subagents, `/review-module`, and the PowerShell pipeline scripts ship as the **`companion-module-review`** plugin in the [`bitfocus-companion-skills`](https://github.com/digitaldrummerj/bitfocus-companion-skills) marketplace, next to the companion knowledge plugins the reviewers consult (API compliance, template compliance, actions, feedbacks, config, variables, upgrades, OSC). This repo keeps only what is specific to *your* reviews: `reviews/`, the module and template clones, `.claude/settings.json` (which marketplace and plugins to use) and the setup scripts (`setup.ps1`, or `setup.zsh` for zsh).
 
 ---
 
@@ -26,11 +26,17 @@ cd companion-module-review
 pwsh setup.ps1
 ```
 
-`setup.ps1` does four things, all idempotent:
+Or, from zsh (macOS / Linux) — the same setup without PowerShell; it reads `.claude/settings.json` with `jq` (or `python3`):
+
+```zsh
+zsh setup.zsh        # or ./setup.zsh; --skip-plugin-install to skip the plugin step
+```
+
+`setup.ps1` and `setup.zsh` do four things, all idempotent:
 - Configures the git hooks (which prevent cloned modules being committed).
-- Adds the `bitfocus-companion-skills` marketplace if needed, updates it, and installs every plugin listed under `enabledPlugins` in `.claude/settings.json` that isn't installed yet (needs the `claude` CLI on PATH; pass `-SkipPluginInstall` to skip this offline). It then locates the `companion-module-review` plugin and prints its scripts path.
+- Adds the `bitfocus-companion-skills` marketplace if needed, updates it, and installs every plugin listed under `enabledPlugins` in `.claude/settings.json` that isn't installed yet (needs the `claude` CLI on PATH; pass `-SkipPluginInstall` / `--skip-plugin-install` to skip this offline). It then locates the `companion-module-review` plugin and prints its scripts path.
 - Creates the gitignored `companion-modules-reviewing/` directory **inside the repo** where modules are cloned during reviews.
-- Clones the official module templates into the gitignored `companion-module-templates/` (`companion-module-template-{js,ts}` = `main` from GitHub, used for API 2.1+; `-{js,ts}-v2.0.4` pinned to the 2026-08-28 base 2.0.4 commits, for API 2.0; `-{js,ts}-v1` pinned to the last v1.x commit, for API 1.x) — these are what `validate-template.ps1` diffs each module against. Override their location with `COMPANION_TEMPLATES_DIR`.
+- Clones the official module templates into the gitignored `companion-module-templates/` (`companion-module-template-{js,ts}` = `main` from GitHub, used for API 2.1+; `-{js,ts}-v2.0.4` pinned to the 2026-08-28 base 2.0.4 commits, for API 2.0; `-{js,ts}-v1` pinned to the last v1.x commit, for API 1.x) — these are what `validate-template.ps1` diffs each module against. Override their location with `COMPANION_TEMPLATES_DIR`. `setup.zsh` always creates all three folders per language — latest, `-v2.0.4` and `-v1` — even when the plugin isn't installed yet (or is an older one that only knows `-v1`) or the main clone fails: it uses its own copy of the pinned commits, overridden by the plugin's when it can read them, and clones a pinned folder from GitHub when there is no main clone to copy it from. It ends by listing all six folders and exits non-zero when any is missing or off its pin.
 
   Templates that already exist are only **reported on**, never pulled: reviews often run several at a time against the same clones, so an automatic update would move the reference underneath a review in progress. Refresh them deliberately, between sessions, with the plugin's `update-templates.ps1`. Every review verifies the clone against upstream first and stops if it is behind — a stale template produces false findings against a correct module.
 
@@ -50,7 +56,7 @@ Open `companion-module-review.code-workspace` in VS Code.
 
 ### 5. Verify the install
 
-`setup.ps1` reports each plugin as installed and prints the `companion-module-review` scripts path. In Claude Code, `/review-module` should be available.
+Setup reports each plugin as installed and prints the `companion-module-review` scripts path. In Claude Code, `/review-module` should be available.
 
 The script test suites live with the scripts, in the skills repo (no network needed):
 
@@ -83,7 +89,7 @@ In Claude Code, say **"review the next module"** or **"review companion-module-X
 
 ### Scripts reference
 
-The scripts ship in the `companion-module-review` plugin under `scripts/`; `setup.ps1` prints the full path. Run them from this repo's root — they find the workspace via `COMPANION_REVIEW_ROOT` or the git toplevel of the current directory:
+The scripts ship in the `companion-module-review` plugin under `scripts/`; setup prints the full path. Run them from this repo's root — they find the workspace via `COMPANION_REVIEW_ROOT` or the git toplevel of the current directory:
 
 ```powershell
 pwsh <plugin>/scripts/bitfocus-queue.ps1 -Json
@@ -137,12 +143,13 @@ companion-module-review/            ← this repo (the workspace)
 ├── reviews/                        ← completed review files + TRACKER.md
 ├── companion-modules-reviewing/    ← cloned modules under review (gitignored)
 │   └── companion-module-{name}/    ← one per module, its own git repo
-├── companion-module-templates/     ← official templates, cloned by setup.ps1 (gitignored)
+├── companion-module-templates/     ← official templates, cloned by setup (gitignored)
 │   ├── companion-module-template-js / -ts                ← main: API 2.1+ templates
 │   ├── companion-module-template-js-v2.0.4 / -ts-v2.0.4  ← API 2.0 templates (pinned 2026-08-28)
 │   └── companion-module-template-js-v1 / -ts-v1          ← API 1.x templates (pinned commits)
 ├── .claude/settings.json           ← marketplace + enabled plugins + script permissions
-└── setup.ps1                       ← bootstrap (hooks, plugin install, directories)
+├── setup.ps1                       ← bootstrap (hooks, plugin install, directories)
+└── setup.zsh                       ← the same bootstrap for zsh
 
 bitfocus-companion-skills/plugins/companion-module-review/   ← the review system (installed plugin)
 ├── skills/      ← review-companion-module orchestrator, review-report-format, review-follow-up-same-tag,
