@@ -38,7 +38,7 @@ function aboutTheModule(ctx: ModuleContext): string {
 		`- Source files: ${f.srcFiles.join(', ')}`,
 		f.template && `- Template for this API version: ${f.template.dir}`,
 		'- Your working folder is the module at exactly this version.',
-		ctx.packagesDir ? `- Its installed packages: ${ctx.packagesDir}. The base package with its typings is in ${join(ctx.packagesDir, '@companion-module', 'base')}` : "- Its packages aren't installed, so you can't look at the base package. Use what the rules say about it.",
+		ctx.packagesDir ? `- The packages it uses, as installed: ${ctx.packagesDir}. The base package with its typings is in ${join(ctx.packagesDir, '@companion-module', 'base')}` : "- Its packages aren't installed, so you can't look at the base package. Use what the rules say about it.",
 	]
 		.filter(Boolean)
 		.join('\n')

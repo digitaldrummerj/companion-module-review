@@ -9,7 +9,7 @@ import { writeReviewFile } from '../src/engine/reviewfile.ts'
 import { loadSettings } from '../src/engine/rules.ts'
 import { ReviewStore } from '../src/engine/store.ts'
 import { addApi } from '../src/server/api.ts'
-import { App } from '../src/server/http.ts'
+import { App, answerTo } from '../src/server/http.ts'
 import { review, sh, tempWorkspace, write } from './helpers.ts'
 
 const freePort = () =>
@@ -52,6 +52,9 @@ test('other websites and other programs cannot use the server', async () => {
 		assert.equal((await w.call('POST', `/api/reviews/${id}/stop`, {}, {})).status, 401, 'nothing works without the key')
 		assert.equal((await w.call('GET', '/api/threads', undefined, { 'x-review-key': 'guess' })).status, 401)
 		assert.equal((await w.call('GET', '/api/events', undefined, {})).status, 401)
+		const hello = (await w.call('GET', '/api/hello?challenge=abc', undefined, {})).json
+		assert.equal(hello.answer, answerTo('abc', 'the-key'))
+		assert.ok(!JSON.stringify(hello).includes('the-key'))
 		assert.equal((await w.call('GET', '/api/threads')).status, 200)
 		for (const path of ['/../private.txt', '/%2e%2e/private.txt', '/..%2fprivate.txt']) assert.ok(!(await w.call('GET', path)).text.includes('private'))
 		assert.equal((await w.call('GET', '/api/files/..%2f..%2fx/private.txt')).status, 400)

@@ -25,9 +25,13 @@ const real = (path: string) => {
 /**
  * macOS: the build can write only to its own folder. It can't read the reviewer's home except for
  * programs, ask the keychain for passwords, start other apps, or reach this app's server.
+ *
+ * buildDir must be a real path, worked out before any of the module's code ran: it could otherwise
+ * put a link in its place and open up another folder for the next step.
  */
 export function sandboxProfile(buildDir: string, realHome = homedir(), toolDirs: string[] = [], appPort?: number): string {
-	const own = `(subpath ${quote(real(buildDir))})`
+	const own = `(subpath ${quote(buildDir)})`
+	const fixed = [buildDir, join(buildDir, 'module'), join(buildDir, 'home')].map((d) => `(literal ${quote(d)})`).join(' ')
 	const tools = toolDirs.map((d) => `(subpath ${quote(real(d))})`).join(' ')
 	return `(version 1)
 (allow default)
@@ -35,6 +39,7 @@ export function sandboxProfile(buildDir: string, realHome = homedir(), toolDirs:
 (allow file-read-data ${own} ${tools})
 (deny file-write* (subpath "/"))
 (allow file-write* ${own} (subpath "/dev"))
+(deny file-write-unlink ${fixed})
 (deny process-exec (literal "/usr/bin/security") (literal "/usr/bin/osascript") (literal "/usr/bin/open") (literal "/bin/launchctl") (literal "/usr/bin/at") (literal "/usr/bin/crontab"))
 (deny appleevent-send)
 (deny lsopen)
@@ -49,7 +54,7 @@ export function sandboxProfile(buildDir: string, realHome = homedir(), toolDirs:
 	(global-name "com.apple.pasteboard.1"))
 (deny network-outbound (remote unix-socket))
 (allow network-outbound (literal "/private/var/run/mDNSResponder"))
-${appPort ? `(deny network-outbound (remote ip "localhost:${appPort}"))` : ''}
+${appPort ? `(deny network-outbound (remote ip "localhost:${appPort}"))\n(deny network-bind (local ip "*:${appPort}"))` : ''}
 `
 }
 

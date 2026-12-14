@@ -5,6 +5,7 @@ export interface Paths {
 	root: string
 	reviews: string
 	tracker: string
+	/** The app's own clones. Nothing is ever built in them, unlike in companion-modules-reviewing/. */
 	modules: string
 	templates: string
 	rules: string
@@ -23,7 +24,7 @@ export function findPaths(env: NodeJS.ProcessEnv = process.env): Paths {
 		root,
 		reviews: join(root, 'reviews'),
 		tracker: join(root, 'reviews', 'TRACKER.md'),
-		modules: env.COMPANION_MODULES_DIR ? resolve(env.COMPANION_MODULES_DIR) : join(root, 'companion-modules-reviewing'),
+		modules: join(root, '.review-data', 'modules'),
 		templates: env.COMPANION_TEMPLATES_DIR ? resolve(env.COMPANION_TEMPLATES_DIR) : join(root, 'companion-module-templates'),
 		rules: existsSync(rules) ? rules : join(dirname(appRoot), 'rules'),
 		data: join(root, '.review-data'),

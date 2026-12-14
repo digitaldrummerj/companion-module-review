@@ -1,5 +1,5 @@
 // The local copy of a module. It's only for reading and building; nothing is ever committed or pushed from it.
-import { existsSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { SAFE_GIT, moduleGit, run, runOk } from './command.ts'
 import type { CommandOptions } from './command.ts'
@@ -17,7 +17,6 @@ export async function checkoutModule(modulesDir: string, module: string, tag: st
 		mkdirSync(modulesDir, { recursive: true })
 		await runOk('git', [...NO_LINKS, 'clone', '--quiet', '--config', 'core.symlinks=false', '--', url, dir], options)
 	} else {
-		await moduleGit(dir, ['config', 'core.symlinks', 'false'], options)
 		// A moved tag (a version submitted again) has to replace the old one.
 		await moduleGit(dir, ['fetch', '--tags', '--force', '--quiet', 'origin'], options)
 	}
@@ -25,25 +24,8 @@ export async function checkoutModule(modulesDir: string, module: string, tag: st
 		throw new Error(`The module's repository has no tag ${tag}`)
 	})).trim()
 	const r = await run('git', ['-C', dir, ...SAFE_GIT, 'checkout', '--quiet', '--detach', commit], options)
-	if (r.code !== 0) throw new Error(`Couldn't switch ${dir} to ${tag}. It may have changes you made yourself.\n${r.stderr.trim()}`)
-	await replaceLinks(dir, options)
+	if (r.code !== 0) throw new Error(`Couldn't switch ${dir} to ${tag}. It may have changes you made yourself. Delete the folder and resume.\n${r.stderr.trim()}`)
 	return dir
-}
-
-/** Links left by a copy that was made before symlinks were turned off. */
-export async function replaceLinks(dir: string, options: CommandOptions = {}): Promise<void> {
-	const listed = await moduleGit(dir, ['ls-files', '-s', '-z'], options)
-	const links = listed
-		.split('\0')
-		.filter((l) => l.startsWith('120000 '))
-		.map((l) => l.slice(l.indexOf('\t') + 1))
-	for (const file of links) {
-		if (lstatSync(join(dir, file), { throwIfNoEntry: false })?.isSymbolicLink()) {
-			// Removed first: git otherwise sees an unchanged file and leaves the link.
-			unlinkSync(join(dir, file))
-			await moduleGit(dir, ['-c', 'core.symlinks=false', 'checkout-index', '--force', '--', file], options)
-		}
-	}
 }
 
 const commitOf = async (dir: string, ref: string): Promise<string | undefined> => {
@@ -80,7 +62,7 @@ const MAX_LINES = 30
 export async function quote(dir: string, commit: string, where: CodeLocation): Promise<Evidence | undefined> {
 	const file = where.file.replace(/^\.\//, '')
 	if (!where.line || file.startsWith('/') || file.split('/').includes('..')) return undefined
-	const r = await run('git', ['-C', dir, ...SAFE_GIT, 'show', `${commit}:${file}`])
+	const r = await run('git', ['-C', dir, ...SAFE_GIT, 'show', '--no-textconv', `${commit}:${file}`])
 	if (r.code !== 0 || r.stdout.includes('\0')) return undefined
 	const lines = r.stdout.split('\n')
 	const from = where.line

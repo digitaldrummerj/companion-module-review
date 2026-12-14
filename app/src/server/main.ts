@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { findPaths } from '../engine/workspace.ts'
 import { addApi } from './api.ts'
-import { App } from './http.ts'
+import { App, answerTo } from './http.ts'
 
 const { values } = parseArgs({ options: { port: { type: 'string', default: '4700' }, 'no-open': { type: 'boolean', default: false } } })
 const port = Number(values.port)
@@ -36,11 +36,21 @@ const openPage = () => {
 }
 
 // Take the port before touching any saved review: a second copy of the app must not change them.
-const server = await app.listen(port).catch((e: NodeJS.ErrnoException) => {
+const server = await app.listen(port).catch(async (e: NodeJS.ErrnoException) => {
 	if (e.code !== 'EADDRINUSE') throw e
-	console.log(`The app is already running, or another program uses port ${port}. Open ${url}, or start with --port 4710.`)
+	// The address has the key in it, so it's only shown when this app answers.
+	const challenge = randomBytes(16).toString('hex')
+	const same = await fetch(`http://127.0.0.1:${port}/api/hello?challenge=${challenge}`, { signal: AbortSignal.timeout(3000) })
+		.then((r) => r.json() as Promise<{ answer?: string }>)
+		.then((r) => r.answer === answerTo(challenge, key))
+		.catch(() => false)
+	if (!same) {
+		console.error(`Another program uses port ${port}. Start the app on another one: npm start -- --port 4710`)
+		process.exit(1)
+	}
+	console.log(`The app is already running: ${url}`)
 	openPage()
-	process.exit(1)
+	process.exit(0)
 })
 const api = addApi(app, paths, { port })
 console.log(`Review desk: ${url}\nReviews:     ${paths.reviews}\nPress Ctrl+C to stop. Your edits are saved; a running review can be resumed.`)

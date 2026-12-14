@@ -1,5 +1,5 @@
 // A small web server for one person on one computer.
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
@@ -34,11 +34,13 @@ export class App {
 	private readonly listeners = new Set<ServerResponse>()
 	private readonly webDir: string
 	private readonly key: Buffer
+	private readonly rawKey: string
 
 	/** key: only the page that was opened with it can use the server, no other program on this computer. */
 	constructor(webDir: string, key: string) {
 		this.webDir = webDir
 		this.key = digest(key)
+		this.rawKey = key
 	}
 
 	/** path like "/api/reviews/:id". */
@@ -75,6 +77,8 @@ export class App {
 			if (origin && !own.has(origin.replace(/^http:\/\//, ''))) throw new HttpError(403, 'Requests from other websites are not allowed')
 			const url = new URL(req.url ?? '/', `http://${req.headers.host}`)
 			if (!url.pathname.startsWith('/api/')) return this.file(url.pathname, res)
+			// Lets `npm start` find out whether the program on this port is really this app.
+			if (url.pathname === '/api/hello') return json(res, 200, { answer: answerTo(url.searchParams.get('challenge') ?? '', this.rawKey) })
 			// The browser can't send a header with the event stream, so that one has it in the address.
 			const given = url.pathname === '/api/events' ? url.searchParams.get('key') : req.headers['x-review-key']
 			if (typeof given !== 'string' || !timingSafeEqual(digest(given), this.key)) throw new HttpError(401, 'Open the app with the address that `npm start` shows')
@@ -122,6 +126,7 @@ export class App {
 	}
 }
 
+export const answerTo = (challenge: string, key: string): string => createHmac('sha256', key).update(`hello ${challenge}`).digest('hex')
 const digest = (text: string) => createHash('sha256').update(text).digest()
 
 function json(res: ServerResponse, status: number, body: unknown): void {

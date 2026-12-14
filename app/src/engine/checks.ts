@@ -1,5 +1,5 @@
 // The scripted checks: what they find is certain, so nobody has to verify it.
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { EffectiveRule, Finding, ModuleFacts, Severity } from '../shared/types.ts'
@@ -169,38 +169,61 @@ export interface BuildResult {
 export interface BuildPlace {
 	/** Folder for this build only. Holds the copy of the module and its home folder. */
 	dir: string
+	/** Where the copy of the installed packages goes. Outside dir, so the build can't change it. */
+	packagesDir: string
 	/** Port of this app, which the build must not reach. */
 	appPort?: number
 }
 
-export const buildCopy = (place: BuildPlace): string => join(place.dir, 'module')
+/**
+ * Copies the packages the module uses for Claude to read. Made by the app, without links, so the
+ * module's code can't decide what Claude gets to see.
+ */
+function copyPackages(from: string, to: string, names: string[]): void {
+	rmSync(to, { recursive: true, force: true })
+	for (const name of names) {
+		if (!/^(@[\w.-]+\/)?[\w][\w.-]*$/.test(name)) continue
+		const source = join(from, 'node_modules', name)
+		if (!existsSync(source) || realpathSync(source) !== source) continue
+		cpSync(source, join(to, name), {
+			recursive: true,
+			filter: (path) => {
+				const s = lstatSync(path)
+				return s.isDirectory() ? basename(path) !== 'node_modules' : s.isFile() && s.size < 2_000_000
+			},
+		})
+	}
+}
 
 /**
  * Builds a copy of the submitted files, never the clone itself. The copy has no git data, so the
  * module's code can't leave anything behind that a later git command or check would trust.
  */
 export async function buildModule(moduleDir: string, place: BuildPlace, facts: Pick<ModuleFacts, 'language'>, options: CommandOptions, onActivity: (text: string) => void): Promise<BuildResult> {
-	const copy = buildCopy(place)
-	const home = join(place.dir, 'home')
 	onActivity('Copying the files')
 	rmSync(place.dir, { recursive: true, force: true })
-	mkdirSync(copy, { recursive: true })
-	mkdirSync(home, { recursive: true })
+	mkdirSync(place.dir, { recursive: true })
+	const dir = realpathSync(place.dir)
+	const copy = join(dir, 'module')
+	const home = join(dir, 'home')
+	mkdirSync(copy)
+	mkdirSync(home)
 	await moduleGit(moduleDir, ['-c', 'core.symlinks=false', 'checkout-index', '--all', '--force', `--prefix=${copy}/`], options)
 
-	const pkg = JSON.parse(readModuleFile(copy, 'package.json') ?? '{}') as { scripts?: Record<string, string> }
+	const pkg = JSON.parse(readModuleFile(copy, 'package.json') ?? '{}') as { scripts?: Record<string, string>; dependencies?: Record<string, string> }
 	const hits: Hit[] = []
 	const ran: string[] = []
 	const yarn = async (label: string, args: string[], check: string, severity: Severity): Promise<boolean> => {
 		onActivity(label)
 		ran.push(args.join(' '))
-		const [command, all] = sandboxed('yarn', args, place.dir, place.appPort)
+		const [command, all] = sandboxed('yarn', args, dir, place.appPort)
 		const r = await run(command, all, { ...options, cwd: copy, env: buildEnv(home) })
 		if (r.code === 0) return true
 		hits.push({ check, severity, file: 'package.json', message: `\`yarn ${args.join(' ')}\` fails`, code: withoutLocalPaths(withoutLocalPaths(tail(r.output), copy), home) })
 		return false
 	}
 	if (!(await yarn('Installing packages', ['install', '--immutable'], 'BUILD-INSTALL', 'critical'))) return { hits, ran }
+	copyPackages(copy, place.packagesDir, Object.keys(pkg.dependencies ?? {}))
 	await yarn('Building', ['package'], 'BUILD-PACKAGE', 'critical')
 	if (facts.language === 'TS' && pkg.scripts?.lint) await yarn('Running the lint check', ['lint'], 'LINT', 'high')
 	const test = pkg.scripts?.test

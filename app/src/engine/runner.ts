@@ -6,7 +6,7 @@ import { severityInfo } from '../shared/types.ts'
 import type { AppSettings, CodeLocation, Finding, PlanUsage, PriorFinding, Review, RunStep, Scope } from '../shared/types.ts'
 import { FOLLOW_UP_SCHEMA, PASS_SCHEMA, VERIFY_SCHEMA, applyVerdict, followUpPrompt, passPrompt, readPassAnswer, verifyPrompt } from './ai.ts'
 import type { FollowUpAnswer, ModuleContext, PassAnswer, VerifyAnswer } from './ai.ts'
-import { buildCopy, buildModule, checkTemplate, findingsFromHits, readFacts, refineHits } from './checks.ts'
+import { buildModule, checkTemplate, findingsFromHits, readFacts, refineHits } from './checks.ts'
 import type { BuildPlace, Hit, ScanHint } from './checks.ts'
 import { PlanLimitError, askClaude } from './claude.ts'
 import { Limiter, StoppedError, moduleGit } from './command.ts'
@@ -166,7 +166,7 @@ export class Runner {
 				r.runStatus = 'finished'
 				r.runError = undefined
 			})
-			rmSync(join(paths.data, 'builds', id), { recursive: true, force: true })
+			for (const dir of [join(paths.data, 'builds', id), join(store.folder(id), 'context', 'packages')]) rmSync(dir, { recursive: true, force: true })
 			writeReviewFile(paths, store, id)
 		} catch (e) {
 			if (!store.get(id)) return
@@ -186,9 +186,10 @@ export class Runner {
 	private async steps(id: string, signal: AbortSignal): Promise<void> {
 		const { store, paths } = this.o
 		const settings = this.o.settings()
-		const options = { signal, env: { ...process.env, COMPANION_REVIEW_ROOT: paths.root, COMPANION_TEMPLATES_DIR: paths.templates, COMPANION_MODULES_DIR: paths.modules } }
+		const options = { signal, env: { ...process.env, COMPANION_REVIEW_ROOT: paths.root, COMPANION_TEMPLATES_DIR: paths.templates } }
 		const contextDir = join(store.folder(id), 'context')
-		const place: BuildPlace = { dir: join(paths.data, 'builds', id), appPort: this.o.appPort }
+		const packages = join(contextDir, 'packages')
+		const place: BuildPlace = { dir: join(paths.data, 'builds', id), packagesDir: packages, appPort: this.o.appPort }
 		mkdirSync(contextDir, { recursive: true })
 
 		// Always runs: the folder may be on another version since the last time.
@@ -218,7 +219,7 @@ export class Runner {
 				const leftOut = data.changed.filter((f) => f === 'yarn.lock' || /^\.yarn\/(cache|releases)\//.test(f))
 				const code = leftOut.filter((f) => f !== 'yarn.lock')
 				if (code.length > 0) warnings.push(`This release changes ${code.slice(0, 5).join(', ')}${code.length > 5 ? ` and ${code.length - 5} more` : ''}. No check reads these files, so look at them yourself.`)
-				const diff = await moduleGit(moduleDir, ['diff', '--no-ext-diff', `${from.commit}..HEAD`, '--', '.', ':(exclude)yarn.lock', ':(exclude).yarn/cache', ':(exclude).yarn/releases'], options)
+				const diff = await moduleGit(moduleDir, ['diff', '--no-ext-diff', '--no-textconv', `${from.commit}..HEAD`, '--', '.', ':(exclude)yarn.lock', ':(exclude).yarn/cache', ':(exclude).yarn/releases'], options)
 				writeFileSync(join(contextDir, 'changes.diff'), `${leftOut.length > 0 ? `Changed but not shown here: ${leftOut.join(', ')}\n\n` : ''}${diff}`)
 			}
 			const earlier = this.previousReview(review, previousTag)
@@ -275,7 +276,6 @@ export class Runner {
 			return b.hits.length > 0 ? result : { ...result, message: `Passed: ${b.ran.map((c) => `yarn ${c}`).join(', ')}` }
 		})
 
-		const packages = join(buildCopy(place), 'node_modules')
 		const context = (): ModuleContext => {
 			const r = store.need(id)
 			const dismissed = [...loadSettings(paths.rules).dismissed, ...loadSettings(paths.rules, r.module).dismissed]
@@ -289,7 +289,7 @@ export class Runner {
 						prompt,
 						schema,
 						cwd: data.moduleDir,
-						extraDirs: [contextDir, store.need(id).facts!.template?.dir ?? paths.templates, ...(existsSync(packages) ? [packages] : [])],
+						extraDirs: [contextDir, store.need(id).facts!.template?.dir ?? paths.templates],
 						model,
 						timeoutMs: settings.minutesPerCall * 60_000,
 						signal,

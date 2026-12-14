@@ -78,6 +78,12 @@ export function run(command: string, args: string[], options: CommandOptions = {
 		})
 		child.on('close', (code) => {
 			done()
+			// Nothing a program started may stay behind.
+			try {
+				if (child.pid && process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL')
+			} catch {
+				// all gone, as it should be
+			}
 			if (ended) reject(ended)
 			else resolve({ code: code ?? 1, stdout, stderr, output })
 		})
