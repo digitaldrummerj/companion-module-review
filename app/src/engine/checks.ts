@@ -6,6 +6,7 @@ import type { EffectiveRule, Finding, ModuleFacts, Severity } from '../shared/ty
 import { git, run } from './command.ts'
 import type { CommandOptions } from './command.ts'
 import { matchesGlob, ruleForCheck } from './rules.ts'
+import { buildEnv, sandboxed } from './sandbox.ts'
 
 /** One result of a check script, before a rule turns it into a finding. */
 export interface Hit {
@@ -165,14 +166,15 @@ export interface BuildResult {
 	ran: string[]
 }
 
-export async function buildModule(moduleDir: string, facts: Pick<ModuleFacts, 'language'>, options: CommandOptions, onActivity: (text: string) => void): Promise<BuildResult> {
+export async function buildModule(moduleDir: string, home: string, facts: Pick<ModuleFacts, 'language'>, options: CommandOptions, onActivity: (text: string) => void): Promise<BuildResult> {
 	const pkg = JSON.parse(readModuleFile(moduleDir, 'package.json') ?? '{}') as { scripts?: Record<string, string> }
 	const hits: Hit[] = []
 	const ran: string[] = []
 	const yarn = async (label: string, args: string[], check: string, severity: Severity): Promise<boolean> => {
 		onActivity(label)
 		ran.push(args.join(' '))
-		const r = await run('yarn', args, { ...options, cwd: moduleDir, env: { ...process.env, CI: '1' } })
+		const [command, all] = sandboxed('yarn', args, moduleDir, home)
+		const r = await run(command, all, { ...options, cwd: moduleDir, env: buildEnv(home) })
 		if (r.code === 0) return true
 		hits.push({ check, severity, file: 'package.json', message: `\`yarn ${args.join(' ')}\` fails`, code: withoutLocalPaths(tail(r.output), moduleDir) })
 		return false

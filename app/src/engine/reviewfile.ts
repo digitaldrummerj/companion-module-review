@@ -35,7 +35,7 @@ export function writeReviewFile(paths: Paths, store: ReviewStore, id: string, ov
 	mkdirSync(dirname(file), { recursive: true })
 	if (onDisk !== text) writeFileSafely(file, text)
 	changeTracker(paths.tracker, (t) =>
-		withRow(t, { sent: !!review.delivery?.commit, module: review.module, tag: review.tag, date: review.createdAt.slice(0, 10), file: `${review.module}/${review.fileName}` }),
+		withRow(t, { sent: !!(review.delivery?.commit || review.delivery?.settledByHand), module: review.module, tag: review.tag, date: review.createdAt.slice(0, 10), file: `${review.module}/${review.fileName}` }),
 	)
 	const writtenHash = hash(text)
 	if (review.writtenHash === writtenHash && !review.changedOutside && JSON.stringify(review.lint) === JSON.stringify(lint)) return review

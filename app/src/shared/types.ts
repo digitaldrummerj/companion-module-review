@@ -235,6 +235,8 @@ export interface Delivery {
 	/** Portal status last seen for the version, e.g. PENDING, APPROVED. */
 	portalStatus?: string
 	deliveredAt?: string
+	/** The reviewer sent it some other way and marked it as settled. */
+	settledByHand?: boolean
 	build?: { outcome: 'waiting' | 'published' | 'failed' | 'rejected'; logUrl?: string | null; checkedAt: string }
 }
 

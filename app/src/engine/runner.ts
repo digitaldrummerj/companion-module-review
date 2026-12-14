@@ -194,20 +194,28 @@ export class Runner {
 			const current = newestVersion(versions, tag)
 			if (!current) throw new Error(`The portal has no version ${tag} of ${module}`)
 			const previousTag = lastApproved(versions.filter((v) => !sameTag(v.gitTag, tag)))
-			const seenEarlier = previousTag ? (this.reviewedCommit(module, previousTag) ?? (await knownTagCommit(paths.modules, module, previousTag))) : undefined
+			const seenEarlier = previousTag ? (this.reviewedCommit(module, previousTag) ?? this.savedCommit(module, previousTag) ?? (await knownTagCommit(paths.modules, module, previousTag))) : undefined
+			// Saved before fetching, which overwrites the local tag.
+			if (previousTag && seenEarlier) this.saveCommit(module, previousTag, seenEarlier)
 			const moduleDir = await checkoutModule(paths.modules, module, tag, options, this.o.repoUrl?.(module))
 			const { facts, hints, warnings } = await readFacts(paths.scripts, moduleDir, tag, options)
 			const review = store.need(id)
 			const data: RunData = { moduleDir, hints }
-			if (review.facts && review.facts.reviewCommit !== facts.reviewCommit && review.findings.length > 0) {
+			if (review.facts && review.facts.reviewCommit !== facts.reviewCommit && review.steps.some((s) => s.id !== 'module' && s.status === 'done')) {
 				throw new Error(`The maintainer changed ${tag} since this review started. Start a new review of it.`)
 			}
 			const from = previousTag ? await baseline(moduleDir, previousTag, seenEarlier) : undefined
+			if (from && previousTag) this.saveCommit(module, previousTag, from.commit)
 			if (from?.warning) warnings.push(from.warning)
 			writeFileSync(join(contextDir, 'commits.txt'), await git(moduleDir, ['log', '--no-merges', '--format=%h %s%n%b', from ? `${from.commit}..HEAD` : 'HEAD'], options))
 			if (from && review.scope !== 'module') {
 				data.changed = await changedFiles(moduleDir, from.commit, 'HEAD')
-				writeFileSync(join(contextDir, 'changes.diff'), await git(moduleDir, ['diff', '--no-ext-diff', `${from.commit}..HEAD`, '--', '.', ':(exclude)yarn.lock', ':(exclude).yarn'], options))
+				// Generated or packed files would drown the rest. They're named, so nobody takes them for unchanged.
+				const leftOut = data.changed.filter((f) => f === 'yarn.lock' || /^\.yarn\/(cache|releases)\//.test(f))
+				const code = leftOut.filter((f) => f !== 'yarn.lock')
+				if (code.length > 0) warnings.push(`This release changes ${code.slice(0, 5).join(', ')}${code.length > 5 ? ` and ${code.length - 5} more` : ''}. No check reads these files, so look at them yourself.`)
+				const diff = await git(moduleDir, ['diff', '--no-ext-diff', `${from.commit}..HEAD`, '--', '.', ':(exclude)yarn.lock', ':(exclude).yarn/cache', ':(exclude).yarn/releases'], options)
+				writeFileSync(join(contextDir, 'changes.diff'), `${leftOut.length > 0 ? `Changed but not shown here: ${leftOut.join(', ')}\n\n` : ''}${diff}`)
 			}
 			const earlier = this.previousReview(review, previousTag)
 			if (earlier) {
@@ -258,7 +266,7 @@ export class Runner {
 
 		await this.step(id, 'build', async (activity) => {
 			if (!settings.runBuild) return 'Turned off in the settings'
-			const b = await buildModule(data.moduleDir, store.need(id).facts!, { ...options, timeoutMs: 15 * 60_000 }, activity)
+			const b = await buildModule(data.moduleDir, join(paths.data, 'build-home'), store.need(id).facts!, { ...options, timeoutMs: 15 * 60_000 }, activity)
 			const result = this.addHits('build', b.hits, rulesNow())
 			return b.hits.length > 0 ? result : { ...result, message: `Passed: ${b.ran.map((c) => `yarn ${c}`).join(', ')}` }
 		})
@@ -446,6 +454,21 @@ export class Runner {
 			.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.facts?.reviewCommit ?? undefined
 	}
 
+	/** Where a published tag pointed when the app first used it. Never changed afterwards. */
+	private savedCommit(module: string, tag: string): string | undefined {
+		return readJson<Record<string, string>>(this.tagsFile(module))?.[tag]
+	}
+
+	private saveCommit(module: string, tag: string, commit: string): void {
+		const saved = readJson<Record<string, string>>(this.tagsFile(module)) ?? {}
+		if (saved[tag]) return
+		writeFileSafely(this.tagsFile(module), JSON.stringify({ ...saved, [tag]: commit }, null, '\t'))
+	}
+
+	private tagsFile(module: string): string {
+		return join(this.o.paths.data, 'tags', `${module}.json`)
+	}
+
 	/** The last review of this module, if it asked for changes and nothing was published since. */
 	private previousReview(review: Review, previousTag: string | null) {
 		const { paths } = this.o
@@ -457,51 +480,60 @@ export class Runner {
 		return parseReview(text).approved ? undefined : { ...file, text }
 	}
 
-	/** Earlier findings that are still open and that no pass reported again. */
+	/** What became of the earlier findings. Adds the ones that are still open and that no pass reported again. */
 	private async carryOver(id: string, data: RunData): Promise<void> {
 		const { store, paths } = this.o
 		const answer = readJson<FollowUpAnswer>(join(store.folder(id), 'follow-up.json'))
 		const review = store.need(id)
 		if (!answer || !review.followUp || review.followUp.findings.length > 0) return
 		const before = parseReview(readFileSync(join(paths.reviews, data.previousReview!), 'utf8'))
-		const oldByUid = new Map([...before.ids].map(([uid, oldId]) => [oldId, before.findings.find((f) => f.uid === uid)!]))
 		const add: Finding[] = []
-		const prior = answer.findings.map((a): PriorFinding => {
-			const entry: PriorFinding = { id: a.id, title: a.title, status: a.status, explanation: a.explanation }
-			if (a.status !== 'still-open') return entry
-			const old = oldByUid.get(a.id)
-			const parts = old && splitBody(old.body ?? '')
-			const open = store.need(id).findings.filter((f) => f.status === 'open')
-			if (parts?.scripted) {
-				const same = open.find((f) => f.source.kind === 'script' && f.locations.some((l) => parts.files.includes(l.file)))
-				// The scripts are certain, so they decide about what they check.
-				return same ? { ...entry, findingUid: same.uid } : { ...entry, status: 'fixed', explanation: 'The scripted check no longer reports it.' }
-			}
-			const same = open.find((f) => overlaps(f.locations, a.locations, 10))
-			if (same) return { ...entry, findingUid: same.uid }
-			if (!old || !parts) return entry
-			const f: Finding = {
-				uid: randomUUID(),
-				ruleId: 'open/unlisted',
-				severity: old.severity,
-				title: old.title,
-				whatGoesWrong: parts.whatGoesWrong,
-				whyItHappens: parts.whyItHappens,
-				howToFix: parts.howToFix,
-				confirmBy: '',
-				locations: a.locations,
-				evidence: [],
-				source: { kind: 'follow-up', detail: a.id },
-				verification: severityInfo(old.severity).blocking ? 'pending' : 'not-needed',
-				status: 'open',
-			}
-			add.push(f)
-			return { ...entry, findingUid: f.uid }
-		})
+		const open = review.findings.filter((f) => f.status === 'open')
+		// Goes through the earlier findings, not through the answer, so one the answer forgot isn't lost.
+		const prior = before.findings
+			.filter((f) => before.ids.has(f.uid))
+			.map((old): PriorFinding => {
+				const oldId = before.ids.get(old.uid)!
+				const parts = splitBody(old.body ?? '')
+				const a = answer.findings.find((x) => x.id.trim() === oldId)
+				const entry: PriorFinding = { id: oldId, title: old.title, status: a?.status ?? 'cannot-tell', explanation: a?.explanation ?? 'The check gave no answer for it.' }
+				if (parts.scripted) {
+					// The scripts are certain, so they decide about what they check.
+					const same = open.find((f) => f.source.kind === 'script' && f.locations.some((l) => parts.files.includes(l.file)))
+					return same
+						? { ...entry, status: 'still-open', explanation: 'The scripted check still reports it.', findingUid: same.uid }
+						: { ...entry, status: 'fixed', explanation: 'The scripted check no longer reports it.' }
+				}
+				const blocking = severityInfo(old.severity).blocking
+				if (a ? a.status !== 'still-open' : !blocking) return entry
+				const same = a && open.find((f) => overlaps(f.locations, a.locations, 10))
+				if (same) return { ...entry, findingUid: same.uid }
+				const f: Finding = {
+					uid: randomUUID(),
+					ruleId: 'open/unlisted',
+					severity: old.severity,
+					title: old.title,
+					whatGoesWrong: parts.whatGoesWrong,
+					whyItHappens: parts.whyItHappens,
+					howToFix: parts.howToFix,
+					confirmBy: '',
+					locations: a?.locations ?? [],
+					evidence: [],
+					source: { kind: 'follow-up', detail: oldId },
+					verification: !blocking ? 'not-needed' : a ? 'pending' : 'uncertain',
+					...(a ? {} : { verificationReason: 'The follow-up check gave no answer for this earlier finding.' }),
+					status: 'open',
+				}
+				add.push(f)
+				return { ...entry, findingUid: f.uid }
+			})
+		const known = new Set(before.ids.values())
+		const extra = answer.findings.filter((x) => !known.has(x.id.trim())).map((x) => x.id)
 		await this.addEvidence(id, data.moduleDir, add)
 		store.update(id, (r) => {
 			r.findings.push(...add)
 			r.followUp!.findings = prior
+			if (extra.length > 0) r.warnings.push(`The follow-up check named findings the earlier review doesn't have: ${extra.join(', ')}`)
 		})
 	}
 

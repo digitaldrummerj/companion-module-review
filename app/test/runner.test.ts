@@ -138,6 +138,25 @@ test('a review that failed or was closed goes on where it stopped', { skip: !can
 	}
 })
 
+test("a review doesn't go on when the maintainer moved the version meanwhile", { skip: !canRunChecks, timeout: 180_000 }, async () => {
+	const w = setUp("export const answer = async () => ({ error: 'broken' })")
+	try {
+		const { store, runner } = w.open()
+		const { id } = runner.start({ module: 'acme-box', tag: 'v1.1.0', scope: 'tag' })
+		await until(store, id, ended)
+		write(w.origin, { 'src/extra.ts': 'export {}\n' })
+		sh(w.origin, 'add', '-A')
+		sh(w.origin, 'commit', '-qm', 'more')
+		sh(w.origin, 'tag', '-f', 'v1.1.0')
+		runner.resume(id)
+		const r = await until(store, id, ended)
+		assert.equal(r.runStatus, 'failed')
+		assert.match(r.runError!, /changed v1\.1\.0 since this review started/)
+	} finally {
+		w.remove()
+	}
+})
+
 test('a follow-up checks the earlier findings', { skip: !canRunChecks, timeout: 180_000 }, async () => {
 	const w = setUp(`
 export async function answer(kind) {
@@ -150,7 +169,7 @@ export async function answer(kind) {
 	try {
 		write(w.paths.reviews, {
 			'acme-box/review-acme-box-v1.0.1-20261201-100000.md':
-				'# Review\n\n## Verdict: ❌ Changes Required\n\n## 🟠 High\n\n### H1: Gone\n\n**What goes wrong:** a\n\n### H2: Still there\n\n- **Source:** 🔎 x\n\n**What goes wrong:** The old text.\n\n**Fix:** do it\n',
+				'# Review\n\n## Verdict: ❌ Changes Required\n\n## 🟠 High\n\n### H1: Gone\n\n**What goes wrong:** a\n\n### H2: Still there\n\n- **Source:** 🔎 x\n\n**What goes wrong:** The old text.\n\n**Fix:** do it\n\n### H3: Forgotten\n\n**What goes wrong:** c\n',
 		})
 		const { store, runner } = w.open()
 		const { id } = runner.start({ module: 'acme-box', tag: 'v1.1.0', scope: 'tag' })
@@ -159,6 +178,8 @@ export async function answer(kind) {
 		const carried = r.findings.find((f) => f.title === 'Still there')!
 		assert.deepEqual([carried.severity, carried.whatGoesWrong, carried.howToFix, carried.verification], ['high', 'The old text.', 'do it', 'uncertain'])
 		assert.equal(carried.evidence[0]!.line, 3)
+		const forgotten = r.findings.find((f) => f.title === 'Forgotten')!
+		assert.deepEqual([forgotten.status, forgotten.verification], ['open', 'uncertain'], 'an earlier blocking finding without an answer stays')
 		const md = readFileSync(join(w.paths.reviews, 'acme-box', r.fileName), 'utf8')
 		assert.match(md, /follow-up to the v1\.0\.1 review/)
 		assert.match(md, /- H1: fixed\. The code was removed\./)
