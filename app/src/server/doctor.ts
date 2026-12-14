@@ -38,7 +38,7 @@ export async function checkSetup(paths: Paths): Promise<DoctorCheck[]> {
 			id: 'claude',
 			label: 'Claude Code',
 			ok: onPlan,
-			detail: onPlan ? `Signed in with your ${account.subscriptionType ?? 'Claude'} plan` : account.loggedIn ? 'Signed in, but not with a Claude plan' : 'Not installed or not signed in',
+			detail: onPlan ? `Signed in with your ${(account.subscriptionType ?? 'Claude').replace(/^./, (c) => c.toUpperCase())} plan` : account.loggedIn ? 'Signed in, but not with a Claude plan' : 'Not installed or not signed in',
 			fix: 'Install Claude Code, run `claude` in a terminal and sign in with your Claude plan.',
 		},
 		{ id: 'gh', label: 'GitHub', ok: gh.ok, detail: gh.ok ? 'Signed in' : 'Not signed in', fix: 'Install the GitHub CLI and run `gh auth login`.' },

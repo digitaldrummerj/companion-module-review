@@ -70,7 +70,7 @@ export function RunPanel({ review, onChange }: { review: ReviewView; onChange: (
 									onSave={async (text, leaving) => onChange(await api.patch(`/api/reviews/${review.id}/assumptions/${a.uid}`, { text }, leaving))}
 								/>
 								<p className="step-note">
-									Based on: {a.basedOn}. Affects {a.findings.map((uid) => review.ids[uid]).filter(Boolean).join(', ')}
+									Affects {a.findings.map((uid) => review.ids[uid]).filter(Boolean).join(', ')}. Based on: <Markdown text={a.basedOn} inline />
 								</p>
 								<button type="button" className="more" onClick={() => action.run(async () => onChange(await api.patch(`/api/reviews/${review.id}/assumptions/${a.uid}`, { remove: true })))}>
 									Remove
@@ -92,7 +92,7 @@ export function RunPanel({ review, onChange }: { review: ReviewView; onChange: (
 										<Markdown text={f.title} inline />
 									</p>
 									<p className="step-note">
-										{by[f.droppedBy ?? 'reviewer']}: {f.dropReason}
+										{by[f.droppedBy ?? 'reviewer']}: <Markdown text={f.dropReason ?? ''} inline />
 									</p>
 									<button type="button" className="more" onClick={() => action.run(async () => onChange(await api.post(`/api/reviews/${review.id}/findings/${f.uid}/restore`)))}>
 										Put back

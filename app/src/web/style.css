@@ -652,7 +652,7 @@ form > button[type='submit'] + .panel-hint {
 	background: var(--pick);
 }
 
-.severity h2 {
+.severity > h2 {
 	margin: 24px 0 2px;
 }
 .finding {
@@ -748,11 +748,16 @@ form > button[type='submit'] + .panel-hint {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+.code-line {
+	display: block;
+	position: relative;
+	padding-left: 6ch;
+}
 .code-line::before {
 	content: attr(data-line);
-	display: inline-block;
+	position: absolute;
+	left: 0;
 	width: 4ch;
-	margin-right: 1.6ch;
 	text-align: right;
 	color: var(--muted);
 	opacity: 0.75;
@@ -920,8 +925,7 @@ form > button[type='submit'] + .panel-hint {
 .prose li + li {
 	margin-top: 3px;
 }
-.prose :not(pre) > code,
-.edit code,
+:is(.prose, .edit, .step-note) :not(pre) > code,
 .panel-hint code {
 	background: light-dark(#e8ecf1, #2d343c);
 	border-radius: 4px;
@@ -944,7 +948,10 @@ form > button[type='submit'] + .panel-hint {
 	max-width: 860px;
 }
 .preview .prose {
-	overflow-wrap: anywhere;
+	overflow-wrap: break-word;
+}
+.prose th {
+	white-space: nowrap;
 }
 .preview .prose :is(h1, h2, h3) {
 	margin-top: 28px;

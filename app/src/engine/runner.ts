@@ -223,7 +223,7 @@ export class Runner {
 				const diff = await moduleGit(moduleDir, ['diff', '--no-ext-diff', '--no-textconv', `${from.commit}..HEAD`, '--', '.', ':(exclude)yarn.lock', ':(exclude).yarn/cache', ':(exclude).yarn/releases'], options)
 				writeFileSync(join(contextDir, 'changes.diff'), `${leftOut.length > 0 ? `Changed but not shown here: ${leftOut.join(', ')}\n\n` : ''}${diff}`)
 			}
-			const earlier = this.previousReview(review, previousTag)
+			const earlier = this.previousReview(review, versions.filter((v) => v.status === 'APPROVED'))
 			if (earlier) {
 				data.previousReview = earlier.path
 				writeFileSync(join(contextDir, 'previous-review.md'), earlier.text)
@@ -489,10 +489,10 @@ export class Runner {
 	}
 
 	/** The last review of this module, if it asked for changes and nothing was published since. */
-	private previousReview(review: Review, previousTag: string | null) {
+	private previousReview(review: Review, approved: PortalVersion[]) {
 		const { paths } = this.o
 		const file = listReviewFiles(paths.reviews).find((f) => f.module === review.module && f.at < review.createdAt && !f.path.endsWith(`/${review.fileName}`))
-		if (!file || (previousTag && sameTag(file.tag, previousTag))) return undefined
+		if (!file || approved.some((v) => sameTag(v.gitTag, file.tag) || Date.parse(v.createdAt) > Date.parse(file.at))) return undefined
 		const full = join(paths.reviews, file.path)
 		if (!existsSync(full)) return undefined
 		const text = readFileSync(full, 'utf8')
