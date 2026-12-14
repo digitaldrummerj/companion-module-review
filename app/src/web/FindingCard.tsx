@@ -103,7 +103,6 @@ export function FindingCard({ finding: f, review, onChange, onUndo }: { finding:
 	const path = `/api/reviews/${review.id}/findings/${f.uid}`
 	const post = (what: string, body = {}) => action.run(async () => onChange(await api.post(`${path}/${what}`, body)))
 	const save = (field: string) => async (value: string, leaving: boolean) => onChange(await api.patch(path, { [field]: value }, leaving))
-	const twin = review.findings.find((x) => x.uid === f.maybeDuplicateOf && x.status === 'open')
 
 	useEffect(() => {
 		if (!menu) return
@@ -139,7 +138,6 @@ export function FindingCard({ finding: f, review, onChange, onUndo }: { finding:
 						{f.verification === 'verified' && <span className="good">{f.verificationReason === 'Checked by the reviewer' ? 'Checked by you' : 'Confirmed by a second check'}</span>}
 						{f.classification && f.classification !== 'new' && <span>{CLASSIFICATION[f.classification]}</span>}
 						{f.original && <span>Edited</span>}
-						{twin && <span className="warn">Same code as {review.ids[twin.uid]}</span>}
 					</p>
 				</div>
 				<div className="finding-tools">

@@ -51,7 +51,7 @@ export function RunPanel({ review, onChange }: { review: ReviewView; onChange: (
 	const assumptions = review.assumptions.filter((a) => a.findings.some((uid) => review.ids[uid]))
 	const action = useAction()
 	const [showAll, setShowAll] = useState(false)
-	const by = { verifier: 'Second check', engine: 'Out of scope', reviewer: 'You' } as const
+	const by = { verifier: 'Second check', engine: 'Out of scope', merge: 'Merged', reviewer: 'You' } as const
 	return (
 		<aside className="run-panel" aria-label="About this review">
 			{action.error && <Banner kind="bad">{action.error}</Banner>}

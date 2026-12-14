@@ -78,6 +78,7 @@ export function restoreFinding(r: Review, uid: string): void {
 	f.status = 'open'
 	delete f.droppedBy
 	delete f.dropReason
+	delete f.mergedInto
 	if (f.verification === 'refuted') f.verification = 'uncertain'
 }
 

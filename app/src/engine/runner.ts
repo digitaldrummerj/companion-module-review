@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path'
 import { severityInfo } from '../shared/types.ts'
 import type { AppSettings, CodeLocation, Finding, PlanUsage, PriorFinding, Review, RunStep, Scope } from '../shared/types.ts'
-import { FOLLOW_UP_SCHEMA, PASS_SCHEMA, VERIFY_SCHEMA, applyVerdict, followUpPrompt, passPrompt, readPassAnswer, verifyPrompt } from './ai.ts'
-import type { FollowUpAnswer, ModuleContext, PassAnswer, VerifyAnswer } from './ai.ts'
+import { FOLLOW_UP_SCHEMA, MERGE_SCHEMA, PASS_SCHEMA, VERIFY_SCHEMA, applyMerge, applyVerdict, followUpPrompt, mergePrompt, passPrompt, readPassAnswer, verifyPrompt } from './ai.ts'
+import type { FollowUpAnswer, MergeAnswer, ModuleContext, PassAnswer, VerifyAnswer } from './ai.ts'
 import { basePackage } from './basepackage.ts'
 import { buildModule, checkTemplate, findingsFromHits, readFacts, refineHits } from './checks.ts'
 import type { BuildPlace, Hit, ScanHint } from './checks.ts'
@@ -243,6 +243,7 @@ export class Runner {
 					['build', 'Build, lint and test'],
 					...groups.map((g): [string, string] => [`pass:${g.id}`, g.title]),
 					...(earlier ? [['follow-up', `Check the findings of ${earlier.tag}`] as [string, string]] : []),
+					['merge', 'Merge findings about the same problem'],
 					['verify', 'Second opinion on blocking findings'],
 				]
 				r.steps = plan.map(([stepId, label]) => r.steps.find((s) => s.id === stepId) ?? { id: stepId, label, status: 'waiting' })
@@ -350,9 +351,30 @@ export class Runner {
 		// A failed pass can be repeated on its own, so the rest only starts when all of them are in.
 		if (store.need(id).steps.some((s) => s.status === 'failed')) return
 
-		await this.step(id, 'verify', async (activity) => {
+		await this.step(id, 'merge', async (activity) => {
 			if (data.previousReview) await this.carryOver(id, data)
-			this.markDuplicates(id)
+			const found = store.need(id).findings.filter((f) => f.status === 'open' && f.source.kind !== 'script' && f.severity !== 'note')
+			if (found.length < 2) return 'Nothing to merge'
+			const answer = await this.twice(() => ask<MergeAnswer>(mergePrompt(found, rulesNow()), MERGE_SCHEMA, 'merge', activity, settings.verifyModel || settings.model), signal)
+			const before = store.need(id)
+			const trial = structuredClone(before)
+			const changed = applyMerge(trial, found.map((f) => f.uid), answer)
+			const kept = trial.findings.filter((f) => changed.includes(f.uid))
+			await this.addEvidence(id, data.moduleDir, kept)
+			const merged = trial.findings.filter((f) => f.droppedBy === 'merge').length
+			return {
+				message: merged === 0 ? 'No doubles' : `${merged} of ${found.length} said the same as another`,
+				save: (r) => {
+					applyMerge(r, found.map((f) => f.uid), answer)
+					for (const f of r.findings) f.evidence = kept.find((k) => k.uid === f.uid)?.evidence ?? f.evidence
+					for (const p of r.followUp?.findings ?? []) {
+						p.findingUid = r.findings.find((f) => f.uid === p.findingUid)?.mergedInto ?? p.findingUid
+					}
+				},
+			}
+		})
+
+		await this.step(id, 'verify', async (activity) => {
 			const ctx = context()
 			const rules = rulesNow()
 			const pending = () => store.need(id).findings.filter((f) => f.status === 'open' && f.verification === 'pending')
@@ -553,16 +575,6 @@ export class Runner {
 			r.findings.push(...add)
 			r.followUp!.findings = prior
 			if (extra.length > 0) r.warnings.push(`The follow-up check named findings the earlier review doesn't have: ${extra.join(', ')}`)
-		})
-	}
-
-	private markDuplicates(id: string): void {
-		this.o.store.update(id, (r) => {
-			const open = r.findings.filter((f) => f.status === 'open' && f.source.kind !== 'script')
-			for (const [i, f] of open.entries()) {
-				const twin = open.slice(0, i).find((g) => g.locations[0] && f.locations[0] && overlaps([g.locations[0]], [f.locations[0]], 0))
-				if (twin) f.maybeDuplicateOf = twin.uid
-			}
 		})
 	}
 }

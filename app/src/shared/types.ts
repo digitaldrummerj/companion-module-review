@@ -169,10 +169,11 @@ export interface Finding extends FindingText {
 	verification: Verification
 	verificationReason?: string
 	status: 'open' | 'dropped'
-	droppedBy?: 'engine' | 'verifier' | 'reviewer'
+	/** merge: another finding describes the same problem. */
+	droppedBy?: 'engine' | 'merge' | 'verifier' | 'reviewer'
 	dropReason?: string
-	/** Another finding that points at the same code. */
-	maybeDuplicateOf?: string
+	/** The finding this one was merged into. */
+	mergedInto?: string
 	/** Ticked off: fixed in a resubmitted version. */
 	done?: boolean
 	/** The text as the check wrote it, kept once the reviewer edits it. */

@@ -688,9 +688,6 @@ form > button[type='submit'] + .panel-hint {
 .finding-meta .good {
 	color: var(--green);
 }
-.finding-meta .warn {
-	color: var(--orange);
-}
 .finding-tools {
 	display: flex;
 	gap: 6px;

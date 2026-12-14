@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { existsSync, lstatSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { applyMerge } from '../src/engine/ai.ts'
 import type { PortalVersion } from '../src/engine/portal.ts'
 import { baseline, checkoutModule, knownTagCommit, quote } from '../src/engine/repo.ts'
 import { Runner } from '../src/engine/runner.ts'
 import { ReviewStore } from '../src/engine/store.ts'
 import { DEFAULT_SETTINGS } from '../src/shared/types.ts'
-import type { Review } from '../src/shared/types.ts'
-import { canRunChecks, sh, tempWorkspace, write } from './helpers.ts'
+import type { Finding, Review } from '../src/shared/types.ts'
+import { canRunChecks, finding, sh, tempWorkspace, write } from './helpers.ts'
 
 process.env.COMPANION_SKIP_TEMPLATE_FRESHNESS = '1'
 
@@ -40,6 +41,10 @@ const leak = { ruleId: 'lifecycle/destroy-stops-everything', severity: 'low', ti
 export async function answer(kind, prompt) {
 	if (kind === 'Connection') return { findings: [leak, { ...leak, title: 'Wrong claim' }, { ...leak, title: 'Old problem', locations: [{ file: 'src/old.ts', line: 1, endLine: 1 }] }] }
 	if (kind === 'Behaviour') return { findings: [{ ...leak, ruleId: 'made/up', severity: 'medium', title: 'Something else', assumptions: [] }] }
+	if (kind === 'merge') {
+		const n = (title) => Number(new RegExp('^## (\\\\d+)\\\\. ' + title, 'm').exec(prompt)[1])
+		return { groups: [{ keep: n('Deleted connections'), drop: [n('Something else')] }, { keep: 99, drop: [1] }] }
+	}
 	if (kind === 'verify') return { verdict: prompt.includes('Wrong claim') ? 'refuted' : 'confirmed', severity: 'high', locations: [{ file: 'src/main.ts', line: 5, endLine: 7 }], confirmBy: 'look', reason: 'checked', assumptions: [{ text: 'Companion waits for destroy', basedOn: 'nothing' }] }
 	return {}
 }`
@@ -94,7 +99,7 @@ test('a whole review: checks, AI passes, second opinion, file and tracker row', 
 		assert.deepEqual(r.assumptions.filter((a) => a.findings.includes(leak.uid)).map((a) => a.text), ['Companion waits for destroy'], 'said once, not twice')
 		assert.equal(by('Old problem').droppedBy, 'engine')
 		assert.equal(by('Something else').ruleId, 'open/unlisted')
-		assert.ok(by('Something else').maybeDuplicateOf === leak.uid || leak.maybeDuplicateOf === by('Something else').uid, 'both point at destroy()')
+assert.deepEqual([by('Something else').droppedBy, by('Something else').dropReason], ['merge', 'Same problem as "Deleted connections keep polling"'])
 		assert.ok(r.findings.some((f) => f.ruleId === 'template/required-files' && f.status === 'open'))
 		assert.ok(r.findings.some((f) => f.ruleId === 'package/version'), 'package.json still says 1.0.0')
 		assert.equal(w.calls().filter((c) => c === 'verify').length, 2)
@@ -228,5 +233,27 @@ test('a published tag that was moved is noticed, and the comparison uses the ear
 		assert.equal((await baseline(dir, 'v1.1.0', undefined)).warning, undefined)
 	} finally {
 		w.remove()
+	}
+})
+
+test('merging keeps every place and assumption, and ignores answers that make no sense', () => {
+	const f = (uid: string, line: number, over: Partial<Finding> = {}) => finding(uid, { locations: [{ file: 'src/a.ts', line, endLine: line + 2 }], ...over })
+	const make = () => ({ findings: [f('a', 1), f('b', 2), f('c', 20), f('d', 1, { original: finding('d') })], assumptions: [{ uid: 'x', text: 't', basedOn: 'b', findings: ['c', 'a'] }] })
+	const order = ['a', 'b', 'c', 'd']
+	const r = make()
+	assert.deepEqual(applyMerge(r, order, { groups: [{ keep: 1, drop: [3, 1] }] }), ['a'])
+	assert.deepEqual(r.findings[0]!.locations.map((l) => l.line), [1, 20])
+	assert.deepEqual(r.assumptions[0]!.findings, ['a'])
+	assert.equal(r.findings[2]!.status, 'dropped')
+	const milder = make()
+	Object.assign(milder.findings[0]!, { severity: 'medium', verification: 'not-needed', ruleId: 'definitions/choices-stay-up-to-date' })
+	Object.assign(milder.findings[1]!, { verification: 'pending' })
+	applyMerge(milder, order, { groups: [{ keep: 1, drop: [2] }] })
+	const k = milder.findings[0]!
+	assert.deepEqual([k.severity, k.verification, k.ruleId], ['high', 'pending', 'lifecycle/destroy-stops-everything'], 'a blocking problem stays blocking')
+	for (const groups of [[{ keep: 1, drop: [] }], [{ keep: 0, drop: [1] }], [{ keep: 1, drop: [7] }], [{ keep: 1, drop: [4] }]]) {
+		const same = make()
+		applyMerge(same, order, { groups })
+		assert.ok(same.findings.every((x) => x.status === 'open'), JSON.stringify(groups))
 	}
 })

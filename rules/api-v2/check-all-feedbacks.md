@@ -24,6 +24,10 @@ this.checkAllFeedbacks()
 this.checkFeedbacks('mute_state')
 ```
 
+## Not a finding
+
+A call that names feedbacks but leaves one out. `definitions/feedbacks-are-refreshed` covers that.
+
 ## How to fix
 
 Use `checkAllFeedbacks()`, or name the feedbacks.
