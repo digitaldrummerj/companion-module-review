@@ -15,8 +15,8 @@ export interface ModuleContext {
 	scope: Scope
 	facts: ModuleFacts
 	moduleDir: string
-	/** Where the installed packages are, or null when they weren't installed. */
-	packagesDir: string | null
+	/** The Companion base package in the module's version, or null when it isn't known. */
+	baseDir: string | null
 	/** Folder with changes.diff, commits.txt and, for a follow-up, previous-review.md. */
 	contextDir: string
 	rulesDir: string
@@ -38,7 +38,7 @@ function aboutTheModule(ctx: ModuleContext): string {
 		`- Source files: ${f.srcFiles.join(', ')}`,
 		f.template && `- Template for this API version: ${f.template.dir}`,
 		'- Your working folder is the module at exactly this version.',
-		ctx.packagesDir ? `- The packages it uses, as installed: ${ctx.packagesDir}. The base package with its typings is in ${join(ctx.packagesDir, '@companion-module', 'base')}` : "- Its packages aren't installed, so you can't look at the base package. Use what the rules say about it.",
+ctx.baseDir ? `- The base package with its typings, in this version: ${ctx.baseDir}. Other packages aren't installed.` : "- You can't look at the base package. Use what the rules say about it.",
 	]
 		.filter(Boolean)
 		.join('\n')

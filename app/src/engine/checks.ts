@@ -1,9 +1,9 @@
 // The scripted checks: what they find is certain, so nobody has to verify it.
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { EffectiveRule, Finding, ModuleFacts, Severity } from '../shared/types.ts'
-import { moduleGit, run, runOk } from './command.ts'
+import { moduleGit, run } from './command.ts'
 import type { CommandOptions } from './command.ts'
 import { matchesGlob, ruleForCheck } from './rules.ts'
 import { buildEnv, sandboxed } from './sandbox.ts'
@@ -169,25 +169,14 @@ export interface BuildResult {
 export interface BuildPlace {
 	/** Folder for this build only. Holds the copy of the module and its home folder. */
 	dir: string
-	/** Where the copy of the installed packages goes. Outside dir, so the build can't change it. */
-	packagesDir: string
 	/** Port of this app, which the build must not reach. */
 	appPort?: number
 }
 
-/** Removes everything that isn't a plain file of its own: links, devices, and second names of other files. */
-export function keepPlainFiles(dir: string): void {
-	for (const entry of readdirSync(dir)) {
-		const path = join(dir, entry)
-		const s = lstatSync(path)
-		if (s.isDirectory()) keepPlainFiles(path)
-		else if (!s.isFile() || s.nlink > 1) rmSync(path, { force: true })
-	}
-}
-
 /**
  * Builds a copy of the submitted files, never the clone itself. The copy has no git data, so the
- * module's code can't leave anything behind that a later git command or check would trust.
+ * module's code can't leave anything behind that a later git command or check would trust. Nothing is
+ * taken out of it but the exit codes and the last lines of output.
  */
 export async function buildModule(moduleDir: string, place: BuildPlace, facts: Pick<ModuleFacts, 'language'>, options: CommandOptions, onActivity: (text: string) => void): Promise<BuildResult> {
 	onActivity('Copying the files')
@@ -200,7 +189,7 @@ export async function buildModule(moduleDir: string, place: BuildPlace, facts: P
 	mkdirSync(home)
 	await moduleGit(moduleDir, ['-c', 'core.symlinks=false', 'checkout-index', '--all', '--force', `--prefix=${copy}/`], options)
 
-	const pkg = JSON.parse(readModuleFile(copy, 'package.json') ?? '{}') as { scripts?: Record<string, string>; dependencies?: Record<string, string> }
+	const pkg = JSON.parse(readModuleFile(copy, 'package.json') ?? '{}') as { scripts?: Record<string, string> }
 	const hits: Hit[] = []
 	const ran: string[] = []
 	const yarn = async (label: string, args: string[], check: string, severity: Severity): Promise<boolean> => {
@@ -213,21 +202,6 @@ export async function buildModule(moduleDir: string, place: BuildPlace, facts: P
 		return false
 	}
 	if (!(await yarn('Installing packages', ['install', '--immutable'], 'BUILD-INSTALL', 'critical'))) return { hits, ran }
-	onActivity('Copying the packages for Claude')
-	const names = Object.keys(pkg.dependencies ?? {}).filter((n) => /^(@[\w.-]+\/)?\w[\w.-]*$/.test(n) && existsSync(join(copy, 'node_modules', n)))
-	rmSync(place.packagesDir, { recursive: true, force: true })
-	if (names.length > 0) {
-		// Packed inside the sandbox: whatever the module's code puts in place of a package, private files stay out of reach.
-		const archive = join(dir, 'packages.tar')
-		const [command, all] = sandboxed('/usr/bin/tar', ['-cf', archive, '--exclude', 'node_modules/*/node_modules', '-C', copy, ...names.map((n) => `node_modules/${n}`)], dir, place.appPort)
-		const packed = await run(command, all, { ...options, cwd: copy, env: buildEnv(home) })
-		if (packed.code === 0) {
-			mkdirSync(place.packagesDir, { recursive: true })
-			await runOk('tar', ['-xf', archive, '-C', place.packagesDir, '--strip-components', '1'], options)
-			keepPlainFiles(place.packagesDir)
-		}
-		rmSync(archive, { force: true })
-	}
 	await yarn('Building', ['package'], 'BUILD-PACKAGE', 'critical')
 	if (facts.language === 'TS' && pkg.scripts?.lint) await yarn('Running the lint check', ['lint'], 'LINT', 'high')
 	const test = pkg.scripts?.test

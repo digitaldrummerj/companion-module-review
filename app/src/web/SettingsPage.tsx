@@ -85,7 +85,7 @@ export function SettingsPage({ workspace }: { workspace: Workspace | undefined }
 						<span>
 							<b>Install, build and test each module</b>
 							<small>
-								Finds modules that don't build, and shows Claude the installed packages. It runs the module's code on this computer
+								Finds modules that don't build or whose tests fail. It runs the module's code on this computer
 								{navigator.platform.startsWith('Mac') ? ', shut off from your files and passwords.' : '.'}
 							</small>
 						</span>

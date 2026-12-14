@@ -6,6 +6,7 @@ import { severityInfo } from '../shared/types.ts'
 import type { AppSettings, CodeLocation, Finding, PlanUsage, PriorFinding, Review, RunStep, Scope } from '../shared/types.ts'
 import { FOLLOW_UP_SCHEMA, PASS_SCHEMA, VERIFY_SCHEMA, applyVerdict, followUpPrompt, passPrompt, readPassAnswer, verifyPrompt } from './ai.ts'
 import type { FollowUpAnswer, ModuleContext, PassAnswer, VerifyAnswer } from './ai.ts'
+import { basePackage } from './basepackage.ts'
 import { buildModule, checkTemplate, findingsFromHits, readFacts, refineHits } from './checks.ts'
 import type { BuildPlace, Hit, ScanHint } from './checks.ts'
 import { PlanLimitError, askClaude } from './claude.ts'
@@ -42,6 +43,7 @@ export interface RunnerOptions {
 	claudeCommand?: string
 	versions?: (module: string) => Promise<PortalVersion[]>
 	repoUrl?: (module: string) => string
+	basePackage?: typeof basePackage
 }
 
 /** A step's message, and what it adds to the review. Both are saved together with "done". */
@@ -166,7 +168,7 @@ export class Runner {
 				r.runStatus = 'finished'
 				r.runError = undefined
 			})
-			for (const dir of [join(paths.data, 'builds', id), join(store.folder(id), 'context', 'packages')]) rmSync(dir, { recursive: true, force: true })
+			rmSync(join(paths.data, 'builds', id), { recursive: true, force: true })
 			writeReviewFile(paths, store, id)
 		} catch (e) {
 			if (!store.get(id)) return
@@ -188,8 +190,7 @@ export class Runner {
 		const settings = this.o.settings()
 		const options = { signal, env: { ...process.env, COMPANION_REVIEW_ROOT: paths.root, COMPANION_TEMPLATES_DIR: paths.templates } }
 		const contextDir = join(store.folder(id), 'context')
-		const packages = join(contextDir, 'packages')
-		const place: BuildPlace = { dir: join(paths.data, 'builds', id), packagesDir: packages, appPort: this.o.appPort }
+		const place: BuildPlace = { dir: join(paths.data, 'builds', id), appPort: this.o.appPort }
 		mkdirSync(contextDir, { recursive: true })
 
 		// Always runs: the folder may be on another version since the last time.
@@ -276,10 +277,19 @@ export class Runner {
 			return b.hits.length > 0 ? result : { ...result, message: `Passed: ${b.ran.map((c) => `yarn ${c}`).join(', ')}` }
 		})
 
+		const baseVersion = store.need(id).facts!.baseVersion
+		const baseDir = await (this.o.basePackage ?? basePackage)(paths.data, baseVersion, options).catch((e: Error) => {
+			if (signal.aborted) throw e
+			store.update(id, (r) => {
+				const text = `Claude couldn't look at the Companion base package ${baseVersion}: ${e.message}`
+				if (!r.warnings.includes(text)) r.warnings.push(text)
+			})
+			return null
+		})
 		const context = (): ModuleContext => {
 			const r = store.need(id)
 			const dismissed = [...loadSettings(paths.rules).dismissed, ...loadSettings(paths.rules, r.module).dismissed]
-			return { module: r.module, tag: r.tag, previousTag: r.previousTag, newModule: r.newModule, scope: r.scope, facts: r.facts!, moduleDir: data.moduleDir, packagesDir: existsSync(packages) ? packages : null, contextDir, rulesDir: paths.rules, dismissed }
+			return { module: r.module, tag: r.tag, previousTag: r.previousTag, newModule: r.newModule, scope: r.scope, facts: r.facts!, moduleDir: data.moduleDir, baseDir, contextDir, rulesDir: paths.rules, dismissed }
 		}
 		const ask = <T>(prompt: string, schema: object, name: string, activity: (text: string) => void, model = settings.model) => {
 			writeFileSync(join(contextDir, '..', `prompt-${name}.md`), prompt)
@@ -289,7 +299,7 @@ export class Runner {
 						prompt,
 						schema,
 						cwd: data.moduleDir,
-						extraDirs: [contextDir, store.need(id).facts!.template?.dir ?? paths.templates],
+						extraDirs: [contextDir, store.need(id).facts!.template?.dir ?? paths.templates, ...(baseDir ? [baseDir] : [])],
 						model,
 						timeoutMs: settings.minutesPerCall * 60_000,
 						signal,
@@ -362,6 +372,10 @@ export class Runner {
 						if (!current || current.status !== 'open' || current.verification !== 'pending') return
 						if (current.original) Object.assign(current, { verification: next.verification, verificationReason: next.verificationReason })
 						else Object.assign(current, next)
+						if (answer.assumptions.length === 0) return
+						// The second check looked at the same question with fresh eyes, so its assumptions replace the first ones.
+						for (const a of r.assumptions) a.findings = a.findings.filter((uid) => uid !== f.uid)
+						r.assumptions = r.assumptions.filter((a) => a.findings.length > 0)
 						for (const a of answer.assumptions) r.assumptions.push({ uid: randomUUID(), text: a.text, basedOn: a.basedOn, findings: [f.uid] })
 					})
 					activity(`${++done} of ${total} checked`)

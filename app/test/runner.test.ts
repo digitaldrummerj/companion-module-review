@@ -40,7 +40,7 @@ const leak = { ruleId: 'lifecycle/destroy-stops-everything', severity: 'low', ti
 export async function answer(kind, prompt) {
 	if (kind === 'Connection') return { findings: [leak, { ...leak, title: 'Wrong claim' }, { ...leak, title: 'Old problem', locations: [{ file: 'src/old.ts', line: 1, endLine: 1 }] }] }
 	if (kind === 'Behaviour') return { findings: [{ ...leak, ruleId: 'made/up', severity: 'medium', title: 'Something else', assumptions: [] }] }
-	if (kind === 'verify') return { verdict: prompt.includes('Wrong claim') ? 'refuted' : 'confirmed', severity: 'high', locations: [{ file: 'src/main.ts', line: 5, endLine: 7 }], confirmBy: 'look', reason: 'checked', assumptions: [] }
+	if (kind === 'verify') return { verdict: prompt.includes('Wrong claim') ? 'refuted' : 'confirmed', severity: 'high', locations: [{ file: 'src/main.ts', line: 5, endLine: 7 }], confirmBy: 'look', reason: 'checked', assumptions: [{ text: 'Companion waits for destroy', basedOn: 'nothing' }] }
 	return {}
 }`
 
@@ -68,6 +68,7 @@ function setUp(answer: string, versions: PortalVersion[] = [version('v1.0.0', 'A
 			claudeCommand: join(import.meta.dirname, 'fixtures/fake-claude.mjs'),
 			versions: async () => versions,
 			repoUrl: () => origin,
+			basePackage: async () => null,
 		})
 		return { store, runner }
 	}
@@ -90,6 +91,7 @@ test('a whole review: checks, AI passes, second opinion, file and tracker row', 
 		assert.equal(leak.verification, 'verified')
 		assert.equal(leak.evidence[0]!.code, '\tasync destroy() {\n\t\tthis.socket?.destroy()\n\t}', 'quoted from the file')
 		assert.equal(by('Wrong claim').droppedBy, 'verifier')
+		assert.deepEqual(r.assumptions.filter((a) => a.findings.includes(leak.uid)).map((a) => a.text), ['Companion waits for destroy'], 'said once, not twice')
 		assert.equal(by('Old problem').droppedBy, 'engine')
 		assert.equal(by('Something else').ruleId, 'open/unlisted')
 		assert.ok(by('Something else').maybeDuplicateOf === leak.uid || leak.maybeDuplicateOf === by('Something else').uid, 'both point at destroy()')

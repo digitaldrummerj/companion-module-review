@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { linkSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
-import { keepPlainFiles } from '../src/engine/checks.ts'
 import { buildEnv, sandboxProfile, toolFolders } from '../src/engine/sandbox.ts'
 
 test('a build gets no tokens and a home folder of its own', () => {
@@ -56,16 +55,4 @@ test('on macOS the sandbox blocks private files, writing elsewhere, the keychain
 		other.close()
 		rmSync(base, { recursive: true, force: true })
 	}
-})
-
-test('the copy for Claude keeps plain files only', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'plain-'))
-	mkdirSync(join(dir, 'a'))
-	writeFileSync(join(dir, 'a/file'), 'x')
-	writeFileSync(join(dir, 'outside'), 'x')
-	symlinkSync('/etc/hosts', join(dir, 'a/link'))
-	linkSync(join(dir, 'outside'), join(dir, 'a/hard'))
-	keepPlainFiles(join(dir, 'a'))
-	assert.deepEqual(readdirSync(join(dir, 'a')), ['file'])
-	rmSync(dir, { recursive: true })
 })
