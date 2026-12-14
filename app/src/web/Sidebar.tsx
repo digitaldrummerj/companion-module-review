@@ -11,11 +11,12 @@ function ThreadRow({ thread, current }: { thread: Thread; current: string }) {
 	const { label, hint } = STATES[thread.state]
 	const settled = thread.state === 'settled'
 	const verdict = thread.verdict === 'approved' ? 'Approved' : thread.verdict === 'changes' ? 'Changes required' : label
+	const text = settled ? verdict : thread.state === 'to-review' && thread.newModule ? 'New module' : label
 	return (
-		<a className="thread" href={href} aria-current={href === current ? 'page' : undefined} title={hint}>
+		<a className="thread" href={href} aria-current={href === current ? 'page' : undefined} title={thread.newModule ? `${hint}. Never published before` : hint}>
 			<StateKey state={thread.state} />
 			<span className="thread-tag">{thread.tag}</span>
-			<span className="thread-state">{settled ? verdict : label}</span>
+			<span className="thread-state">{text}</span>
 			<span className="thread-age">{ago(thread.submittedAt ?? thread.reviewedAt)}</span>
 		</a>
 	)
@@ -29,19 +30,18 @@ function Group({ group, current, all }: { group: ModuleGroup; current: string; a
 	const open = all || more || hasCurrent
 	return (
 		<li className="group">
-			<h3 title={group.module}>
-				{group.module}
-				{active.some((t) => t.newModule) && <span className="new-module">new module</span>}
-			</h3>
+			<div className="group-head">
+				<h3>{group.module}</h3>
+				{!all && settled.length > 0 && !hasCurrent && (
+					<button type="button" className="more" onClick={() => setMore(!more)} aria-expanded={more} title="Versions you already sent a review for">
+						{more ? 'Hide settled' : `${settled.length} settled`}
+					</button>
+				)}
+			</div>
 			{active.map((t) => (
 				<ThreadRow key={t.tag} thread={t} current={current} />
 			))}
 			{open && settled.map((t) => <ThreadRow key={t.tag} thread={t} current={current} />)}
-			{!all && settled.length > 0 && !hasCurrent && (
-				<button type="button" className="more" onClick={() => setMore(!more)} aria-expanded={more}>
-					{more ? 'Hide settled' : `${settled.length} settled`}
-				</button>
-			)}
 		</li>
 	)
 }

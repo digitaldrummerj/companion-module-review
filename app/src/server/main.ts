@@ -42,7 +42,7 @@ const server = await app.listen(port).catch(async (e: NodeJS.ErrnoException) => 
 	const challenge = randomBytes(16).toString('hex')
 	const same = await fetch(`http://127.0.0.1:${port}/api/hello?challenge=${challenge}`, { signal: AbortSignal.timeout(3000) })
 		.then((r) => r.json() as Promise<{ answer?: string }>)
-		.then((r) => r.answer === answerTo(challenge, key))
+		.then((r) => r.answer === answerTo(challenge, key, port))
 		.catch(() => false)
 	if (!same) {
 		console.error(`Another program uses port ${port}. Start the app on another one: npm start -- --port 4710`)

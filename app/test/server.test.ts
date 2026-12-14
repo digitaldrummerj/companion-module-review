@@ -39,7 +39,7 @@ async function setUp() {
 	/** fetch doesn't let a test change the Host header. */
 	const withHost = (host: string) =>
 		new Promise<number>((resolve) => request({ port, host: '127.0.0.1', path: '/api/threads', headers: { host } }, (r) => resolve(r.resume().statusCode!)).end())
-	return { ...w, call, withHost, close: () => (api.stop(), app.closeEvents(), server.close(), w.remove()) }
+	return { ...w, port, call, withHost, close: () => (api.stop(), app.closeEvents(), server.close(), w.remove()) }
 }
 
 const id = review().id
@@ -53,7 +53,8 @@ test('other websites and other programs cannot use the server', async () => {
 		assert.equal((await w.call('GET', '/api/threads', undefined, { 'x-review-key': 'guess' })).status, 401)
 		assert.equal((await w.call('GET', '/api/events', undefined, {})).status, 401)
 		const hello = (await w.call('GET', '/api/hello?challenge=abc', undefined, {})).json
-		assert.equal(hello.answer, answerTo('abc', 'the-key'))
+		assert.equal(hello.answer, answerTo('abc', 'the-key', w.port))
+		assert.notEqual(hello.answer, answerTo('abc', 'the-key', w.port + 1))
 		assert.ok(!JSON.stringify(hello).includes('the-key'))
 		assert.equal((await w.call('GET', '/api/threads')).status, 200)
 		for (const path of ['/../private.txt', '/%2e%2e/private.txt', '/..%2fprivate.txt']) assert.ok(!(await w.call('GET', path)).text.includes('private'))

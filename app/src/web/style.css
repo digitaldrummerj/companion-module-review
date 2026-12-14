@@ -311,20 +311,18 @@ button.more:hover:not(:disabled) {
 .group {
 	margin-bottom: 11px;
 }
-.group h3 {
+.group-head {
 	display: flex;
 	align-items: baseline;
+	justify-content: space-between;
 	gap: 8px;
-	padding: 3px 8px;
+	padding: 3px 8px 1px;
+}
+.group h3 {
+	min-width: 0;
 	font-size: 14px;
 	font-weight: 600;
 	overflow-wrap: anywhere;
-}
-.new-module {
-	flex: none;
-	font-size: 12.5px;
-	font-weight: 450;
-	color: var(--violet);
 }
 .thread,
 .settled-toggle {
@@ -370,7 +368,11 @@ button.more:hover:not(:disabled) {
 	color: var(--muted);
 }
 .group .more {
-	margin-left: 29px;
+	flex: none;
+	text-decoration: none;
+}
+.group .more:hover {
+	text-decoration: underline;
 }
 .settled-toggle {
 	margin: 8px 0;

@@ -78,7 +78,7 @@ export class App {
 			const url = new URL(req.url ?? '/', `http://${req.headers.host}`)
 			if (!url.pathname.startsWith('/api/')) return this.file(url.pathname, res)
 			// Lets `npm start` find out whether the program on this port is really this app.
-			if (url.pathname === '/api/hello') return json(res, 200, { answer: answerTo(url.searchParams.get('challenge') ?? '', this.rawKey) })
+			if (url.pathname === '/api/hello') return json(res, 200, { answer: answerTo(url.searchParams.get('challenge') ?? '', this.rawKey, port) })
 			// The browser can't send a header with the event stream, so that one has it in the address.
 			const given = url.pathname === '/api/events' ? url.searchParams.get('key') : req.headers['x-review-key']
 			if (typeof given !== 'string' || !timingSafeEqual(digest(given), this.key)) throw new HttpError(401, 'Open the app with the address that `npm start` shows')
@@ -126,7 +126,8 @@ export class App {
 	}
 }
 
-export const answerTo = (challenge: string, key: string): string => createHmac('sha256', key).update(`hello ${challenge}`).digest('hex')
+/** Includes the port, so a program on another port can't pass on this app's answer as its own. */
+export const answerTo = (challenge: string, key: string, port: number): string => createHmac('sha256', key).update(`hello ${port} ${challenge}`).digest('hex')
 const digest = (text: string) => createHash('sha256').update(text).digest()
 
 function json(res: ServerResponse, status: number, body: unknown): void {

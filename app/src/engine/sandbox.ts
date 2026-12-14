@@ -40,6 +40,8 @@ export function sandboxProfile(buildDir: string, realHome = homedir(), toolDirs:
 (deny file-write* (subpath "/"))
 (allow file-write* ${own} (subpath "/dev"))
 (deny file-write-unlink ${fixed})
+(deny file-link (subpath "/"))
+(allow file-link ${own})
 (deny process-exec (literal "/usr/bin/security") (literal "/usr/bin/osascript") (literal "/usr/bin/open") (literal "/bin/launchctl") (literal "/usr/bin/at") (literal "/usr/bin/crontab"))
 (deny appleevent-send)
 (deny lsopen)

@@ -33,7 +33,7 @@ function Facts({ review }: { review: ReviewView }) {
 				</div>
 			)}
 			<div>
-				<dt>Reviewed</dt>
+				<dt>{review.runStatus === 'finished' || review.runStatus === 'imported' ? 'Reviewed' : 'Started'}</dt>
 				<dd>{date(review.createdAt)}</dd>
 			</div>
 			{f?.repoWebUrl && (

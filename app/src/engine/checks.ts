@@ -1,9 +1,9 @@
 // The scripted checks: what they find is certain, so nobody has to verify it.
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { EffectiveRule, Finding, ModuleFacts, Severity } from '../shared/types.ts'
-import { moduleGit, run } from './command.ts'
+import { moduleGit, run, runOk } from './command.ts'
 import type { CommandOptions } from './command.ts'
 import { matchesGlob, ruleForCheck } from './rules.ts'
 import { buildEnv, sandboxed } from './sandbox.ts'
@@ -175,23 +175,13 @@ export interface BuildPlace {
 	appPort?: number
 }
 
-/**
- * Copies the packages the module uses for Claude to read. Made by the app, without links, so the
- * module's code can't decide what Claude gets to see.
- */
-function copyPackages(from: string, to: string, names: string[]): void {
-	rmSync(to, { recursive: true, force: true })
-	for (const name of names) {
-		if (!/^(@[\w.-]+\/)?[\w][\w.-]*$/.test(name)) continue
-		const source = join(from, 'node_modules', name)
-		if (!existsSync(source) || realpathSync(source) !== source) continue
-		cpSync(source, join(to, name), {
-			recursive: true,
-			filter: (path) => {
-				const s = lstatSync(path)
-				return s.isDirectory() ? basename(path) !== 'node_modules' : s.isFile() && s.size < 2_000_000
-			},
-		})
+/** Removes everything that isn't a plain file of its own: links, devices, and second names of other files. */
+export function keepPlainFiles(dir: string): void {
+	for (const entry of readdirSync(dir)) {
+		const path = join(dir, entry)
+		const s = lstatSync(path)
+		if (s.isDirectory()) keepPlainFiles(path)
+		else if (!s.isFile() || s.nlink > 1) rmSync(path, { force: true })
 	}
 }
 
@@ -223,7 +213,21 @@ export async function buildModule(moduleDir: string, place: BuildPlace, facts: P
 		return false
 	}
 	if (!(await yarn('Installing packages', ['install', '--immutable'], 'BUILD-INSTALL', 'critical'))) return { hits, ran }
-	copyPackages(copy, place.packagesDir, Object.keys(pkg.dependencies ?? {}))
+	onActivity('Copying the packages for Claude')
+	const names = Object.keys(pkg.dependencies ?? {}).filter((n) => /^(@[\w.-]+\/)?\w[\w.-]*$/.test(n) && existsSync(join(copy, 'node_modules', n)))
+	rmSync(place.packagesDir, { recursive: true, force: true })
+	if (names.length > 0) {
+		// Packed inside the sandbox: whatever the module's code puts in place of a package, private files stay out of reach.
+		const archive = join(dir, 'packages.tar')
+		const [command, all] = sandboxed('/usr/bin/tar', ['-cf', archive, '--exclude', 'node_modules/*/node_modules', '-C', copy, ...names.map((n) => `node_modules/${n}`)], dir, place.appPort)
+		const packed = await run(command, all, { ...options, cwd: copy, env: buildEnv(home) })
+		if (packed.code === 0) {
+			mkdirSync(place.packagesDir, { recursive: true })
+			await runOk('tar', ['-xf', archive, '-C', place.packagesDir, '--strip-components', '1'], options)
+			keepPlainFiles(place.packagesDir)
+		}
+		rmSync(archive, { force: true })
+	}
 	await yarn('Building', ['package'], 'BUILD-PACKAGE', 'critical')
 	if (facts.language === 'TS' && pkg.scripts?.lint) await yarn('Running the lint check', ['lint'], 'LINT', 'high')
 	const test = pkg.scripts?.test
