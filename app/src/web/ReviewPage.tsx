@@ -8,7 +8,7 @@ import { RunPanel } from './RunPanel.tsx'
 import { SubmitDialog } from './SubmitDialog.tsx'
 import { Banner, Dialog, FindingKey, Markdown, date, go, link, useAction } from './ui.tsx'
 
-const VERIFIED_PASSES = { tag: 'What this release changed', module: 'The whole module', both: 'The whole module, new and old problems apart' } as const
+const LOOKED_AT = { tag: 'What this release changed', module: 'The whole module', both: 'The whole module, new and old problems apart' } as const
 
 function Facts({ review }: { review: ReviewView }) {
 	const f = review.facts
@@ -29,7 +29,7 @@ function Facts({ review }: { review: ReviewView }) {
 			{!review.imported && (
 				<div>
 					<dt>Looked at</dt>
-					<dd>{VERIFIED_PASSES[review.scope]}</dd>
+					<dd>{LOOKED_AT[review.scope]}</dd>
 				</div>
 			)}
 			<div>

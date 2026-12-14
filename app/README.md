@@ -48,7 +48,8 @@ Every edit is saved right away. If the app isn't running, the browser keeps the 
 3. Install, build, lint and test a copy of it.
 4. Four Claude passes (connection, behaviour, Companion API, buttons and docs), each with its own rules.
 5. After a review that asked for changes: look up what became of each finding.
-6. A second Claude call tries to disprove every blocking finding. What it disproves is dropped, and stays visible under Dropped.
+6. Findings about the same problem are merged. The most severe rating counts.
+7. A second Claude call tries to disprove every blocking finding. What it disproves is dropped, and stays visible under Dropped.
 
 The app copies quoted code from the module itself, so a quote is always word for word.
 
@@ -57,7 +58,7 @@ The app copies quoted code from the module itself, so a quote is always word for
 Modules come from strangers, so:
 
 - Claude can only read the module, its template and the Companion base package. It can't run commands, change files or use the internet.
-- A build runs the module's code. It gets a throwaway copy, an empty home folder and none of your tokens. On macOS, a sandbox also keeps it away from your files, your keychain and other apps. On Windows and Linux there is no sandbox: turn building off in Settings if you don't want that.
+- A build runs the module's code. It gets a throwaway copy, an empty home folder and none of your tokens. On macOS, a sandbox also keeps it away from your files, your keychain and other apps. On Windows and Linux there is no sandbox: turn building off in Settings if you don't want that. The app was only tried on macOS so far.
 - The server only answers on this computer, and only to a page that has the key.
 
 ## Working on the app
