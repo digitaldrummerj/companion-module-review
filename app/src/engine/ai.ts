@@ -317,7 +317,7 @@ export function applyMerge(review: { findings: Finding[]; assumptions: Assumptio
 		if (rank(worst) < rank(kept)) {
 			kept.severity = worst.severity
 			kept.ruleId = worst.ruleId
-			kept.verification = worst.verification
+			if (severityInfo(worst.severity).blocking) kept.verification = 'pending'
 		}
 		changed.push(kept.uid)
 	}
