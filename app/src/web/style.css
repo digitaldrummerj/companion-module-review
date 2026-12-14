@@ -658,7 +658,7 @@ form > button[type='submit'] + .panel-hint {
 .finding {
 	padding: 16px 0 18px;
 	border-bottom: 1px solid var(--line);
-	scroll-margin-top: 60px;
+	scroll-margin-top: 104px;
 }
 .finding > header {
 	display: flex;
