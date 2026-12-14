@@ -15,6 +15,10 @@ Nothing today. Users can't use expressions in this module's options until it mov
 
 A plan to move to API 2 in a later release.
 
+## Not a finding
+
+Staying on API 1. Companion still supports it.
+
 ## How to fix
 
 Follow the [API 2.0 changes](https://companion.free/for-developers/module-development/api-changes/v2.0).
