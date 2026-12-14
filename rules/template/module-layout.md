@@ -20,7 +20,8 @@ The same module format and the same separate files as the template for this API 
 
 - API 2.1 JavaScript, and API 2.0 and later TypeScript: ES modules with `export default class ModuleInstance`.
 - API 1.x TypeScript: an ES module that calls `runEntrypoint(ModuleInstance, UpgradeScripts)`.
-- API 1.x and 2.0 JavaScript: CommonJS with `require` and `runEntrypoint`.
+- API 1.x JavaScript: CommonJS with `require` and `runEntrypoint`.
+- API 2.0 JavaScript: an ES module with `export default class`, or CommonJS with `module.exports = class`. The template for this version still calls `runEntrypoint`, which base 2.0 removed, so don't compare with it here.
 - `upgrades`, `actions`, `feedbacks` and `variables` in their own files. TypeScript templates also have `config` and `presets`.
 
 ## Not a finding
