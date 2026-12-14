@@ -1,0 +1,154 @@
+import DOMPurify from 'dompurify'
+import { marked } from 'marked'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import type { Severity, ThreadState } from '../shared/types.ts'
+
+// ── Places in the app ────────────────────────────────────────────────────────
+
+export const go = (path: string): void => {
+	location.hash = path
+}
+
+export function usePlace(): string[] {
+	const read = () => location.hash.replace(/^#\/?/, '').split('?')[0]!.split('/').filter(Boolean).map(decodeURIComponent)
+	const [place, setPlace] = useState(read)
+	useEffect(() => {
+		const onChange = () => setPlace(read())
+		addEventListener('hashchange', onChange)
+		return () => removeEventListener('hashchange', onChange)
+	}, [])
+	return place
+}
+
+export const link = (...parts: string[]): string => `#/${parts.map(encodeURIComponent).join('/')}`
+
+// ── Text ─────────────────────────────────────────────────────────────────────
+
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+	if (node.tagName !== 'A') return
+	const href = node.getAttribute('href') ?? ''
+	if (href.startsWith('#')) return
+	node.setAttribute('target', '_blank')
+	node.setAttribute('rel', 'noopener noreferrer')
+})
+
+/** Findings quote code from modules, so everything is cleaned before it's shown. */
+export function Markdown({ text, inline = false }: { text: string; inline?: boolean }) {
+	const html = useMemo(() => {
+		const raw = inline ? marked.parseInline(text, { async: false }) : marked.parse(text, { async: false })
+		return DOMPurify.sanitize(raw, { FORBID_TAGS: ['style', 'form', 'input', 'img', 'svg', 'math'], FORBID_ATTR: ['style', 'class', 'id', 'name'] })
+	}, [text, inline])
+	return inline ? <span dangerouslySetInnerHTML={{ __html: html }} /> : <div className="prose" dangerouslySetInnerHTML={{ __html: html }} />
+}
+
+export function ago(iso: string | null | undefined): string {
+	if (!iso) return ''
+	const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60_000)
+	if (minutes < 1) return 'now'
+	if (minutes < 60) return `${minutes} min`
+	if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h`
+	return `${Math.floor(minutes / 1440)} d`
+}
+
+export const date = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+
+// ── The keys: one look for every state and finding, like the buttons on a panel ──
+
+export const STATES: Record<ThreadState, { label: string; hint: string }> = {
+	'to-review': { label: 'To review', hint: 'Waiting in the portal, not reviewed yet' },
+	resubmitted: { label: 'Submitted again', hint: 'You sent a review, and the maintainer submitted it again' },
+	queued: { label: 'Waiting to start', hint: 'Starts when the running review is done' },
+	running: { label: 'Running', hint: 'The review is running' },
+	stopped: { label: 'Stopped', hint: 'Can be resumed' },
+	failed: { label: 'Needs attention', hint: 'Something went wrong. Open it to see what' },
+	editing: { label: 'Ready for you', hint: 'The findings are ready to check and edit' },
+	sent: { label: 'Finish in the portal', hint: 'Pushed. Still waiting in the portal' },
+	'left-queue': { label: 'Left the queue', hint: 'No longer waiting in the portal, but not marked as sent' },
+	settled: { label: 'Settled', hint: 'Sent, and no longer in the queue' },
+}
+
+export const StateKey = ({ state }: { state: ThreadState }) => <span className={`key state-${state}`} aria-hidden="true" />
+
+export const FindingKey = ({ severity, id }: { severity: Severity; id?: string }) => (
+	<span className={`key finding-key sev-${severity}`}>{id ?? (severity === 'note' ? 'Note' : '–')}</span>
+)
+
+// ── Controls ─────────────────────────────────────────────────────────────────
+
+export function Banner({ kind, children }: { kind: 'info' | 'warn' | 'bad'; children: ReactNode }) {
+	return (
+		<div className={`banner ${kind}`} role={kind === 'bad' ? 'alert' : 'status'}>
+			{children}
+		</div>
+	)
+}
+
+/** Runs something, shows that it's busy, and shows what went wrong. */
+export function useAction(): { busy: boolean; error: string | undefined; run: (work: () => Promise<unknown>) => void; clear: () => void } {
+	const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false })
+	const run = useCallback((work: () => Promise<unknown>) => {
+		setState({ busy: true })
+		work().then(
+			() => setState({ busy: false }),
+			(e: Error) => setState({ busy: false, error: e.message }),
+		)
+	}, [])
+	return { busy: state.busy, error: state.error, run, clear: useCallback(() => setState({ busy: false }), []) }
+}
+
+export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+	const ref = useRef<HTMLDialogElement>(null)
+	const id = useId()
+	useEffect(() => {
+		const d = ref.current
+		d?.showModal()
+		return () => d?.close()
+	}, [])
+	return (
+		<dialog
+			ref={ref}
+			aria-labelledby={id}
+			onCancel={(e) => {
+				e.preventDefault()
+				onClose()
+			}}
+		>
+			<header className="dialog-head">
+				<h2 id={id}>{title}</h2>
+				<button type="button" className="quiet" onClick={onClose}>
+					Close
+				</button>
+			</header>
+			{children}
+		</dialog>
+	)
+}
+
+export function Copy({ text, label }: { text: string; label: string }) {
+	const [copied, setCopied] = useState(false)
+	return (
+		<button
+			type="button"
+			onClick={() =>
+				void navigator.clipboard.writeText(text).then(() => {
+					setCopied(true)
+					setTimeout(() => setCopied(false), 2000)
+				})
+			}
+		>
+			{copied ? 'Copied' : label}
+		</button>
+	)
+}
+
+export function AutoSize({ value, onChange, ...rest }: { value: string; onChange: (v: string) => void } & Omit<React.ComponentProps<'textarea'>, 'value' | 'onChange'>) {
+	const ref = useRef<HTMLTextAreaElement>(null)
+	useLayoutEffect(() => {
+		const t = ref.current
+		if (!t) return
+		t.style.height = 'auto'
+		t.style.height = `${t.scrollHeight + 2}px`
+	}, [value])
+	return <textarea ref={ref} value={value} onChange={(e) => onChange(e.target.value)} rows={1} {...rest} />
+}

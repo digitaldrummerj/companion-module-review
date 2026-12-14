@@ -20,7 +20,7 @@ api:
   title: Companion API
   intro: >
     You check that the module uses the Companion module API correctly for the exact version it
-    was built for. The typings in node_modules/@companion-module/base are the final word. Never
+    was built for. The typings of the installed base package are the final word. Never
     ask for a feature from a later version.
 
 definitions:

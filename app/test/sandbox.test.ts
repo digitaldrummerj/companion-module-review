@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { promisify } from 'node:util'
 import { buildEnv, sandboxProfile, toolFolders } from '../src/engine/sandbox.ts'
 
 test('a build gets no tokens and a home folder of its own', () => {
 	const home = mkdtempSync(join(tmpdir(), 'home-'))
 	const env = buildEnv(home, { PATH: '/bin', GITHUB_TOKEN: 'x', NPM_TOKEN: 'x', SSH_AUTH_SOCK: '/s', AWS_SECRET_ACCESS_KEY: 'x', ANTHROPIC_API_KEY: 'x', HOME: '/Users/me', LC_ALL: 'C' })
-	assert.deepEqual(Object.keys(env).sort(), ['CI', 'COREPACK_ENABLE_DOWNLOAD_PROMPT', 'HOME', 'LC_ALL', 'PATH', 'USERPROFILE'])
+	assert.deepEqual(Object.keys(env).sort(), ['CI', 'COREPACK_ENABLE_DOWNLOAD_PROMPT', 'HOME', 'LC_ALL', 'PATH', 'TEMP', 'TMP', 'TMPDIR', 'USERPROFILE'])
 	assert.equal(env.HOME, home)
 	rmSync(home, { recursive: true })
 })
@@ -19,22 +22,32 @@ test('only program folders inside the home are opened up', () => {
 	assert.deepEqual(toolFolders({ PATH: path }, '/Users/me'), ['/Users/me/.nvm/versions/node/v22'])
 })
 
-test('on macOS the sandbox blocks private files, writing elsewhere and the keychain', { skip: process.platform !== 'darwin' }, () => {
+test('on macOS the sandbox blocks private files, writing elsewhere, the keychain, other apps and this app', { skip: process.platform !== 'darwin' }, async () => {
 	const base = realpathSync(mkdtempSync(join(homedir(), '.review-app-test-')))
+	const server = createServer((_q, r) => r.end('reached'))
+	const other = createServer((_q, r) => r.end('reached'))
+	const listen = (s: typeof server) => new Promise<number>((done) => s.listen(0, '127.0.0.1', () => done((s.address() as AddressInfo).port)))
+	const [port, otherPort] = [await listen(server), await listen(other)]
 	try {
-		const [me, module, home] = ['me', 'me/work/module', 'me/work/home'].map((d) => join(base, d)) as [string, string, string]
-		mkdirSync(module, { recursive: true })
-		mkdirSync(home)
+		const [me, build] = ['me', 'me/work/build'].map((d) => join(base, d)) as [string, string]
+		mkdirSync(build, { recursive: true })
 		writeFileSync(join(me, 'secret'), 'private')
-		writeFileSync(join(module, 'own'), 'fine')
-		const profile = sandboxProfile(module, home, me)
-		const sh = (script: string) => execFileSync('/usr/bin/sandbox-exec', ['-p', profile, '/bin/sh', '-c', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-		assert.equal(sh(`cat '${module}/own'`), 'fine')
-		sh(`echo x > '${module}/out' && echo x > '${home}/out'`)
-		assert.throws(() => sh(`cat '${me}/secret'`), /Operation not permitted/)
-		assert.throws(() => sh(`echo x > '${me}/new'`), /Operation not permitted/)
-		assert.throws(() => sh('/usr/bin/security list-keychains'))
+		writeFileSync(join(build, 'own'), 'fine')
+		const profile = sandboxProfile(build, me, [], port)
+		const sh = async (script: string) => (await promisify(execFile)('/usr/bin/sandbox-exec', ['-p', profile, '/bin/sh', '-c', script])).stdout
+		assert.equal(await sh(`cat '${build}/own'`), 'fine')
+		await sh(`echo x > '${build}/out'`)
+		await assert.rejects(sh(`cat '${me}/secret'`), /Operation not permitted/)
+		await assert.rejects(sh(`echo x > '${me}/new'`), /Operation not permitted/)
+		await assert.rejects(sh('echo x > /private/tmp/review-app-sandbox-test'), /Operation not permitted/)
+		await assert.rejects(sh('/usr/bin/security list-keychains'))
+		await assert.rejects(sh('/usr/bin/open -a Calculator'))
+		await assert.rejects(sh(`curl -s -m 3 http://127.0.0.1:${port}/`), 'this app')
+		await assert.rejects(sh(`curl -s -m 3 'http://[::1]:${port}/' || curl -s -m 3 http://localhost:${port}/`), 'this app by name')
+		assert.equal(await sh(`curl -s -m 3 http://127.0.0.1:${otherPort}/`), 'reached', "a module's own test server works")
 	} finally {
+		server.close()
+		other.close()
 		rmSync(base, { recursive: true, force: true })
 	}
 })

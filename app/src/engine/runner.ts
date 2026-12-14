@@ -1,15 +1,15 @@
 // Runs a review step by step. Every step saves its result, so a stopped review continues where it was.
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { severityInfo } from '../shared/types.ts'
 import type { AppSettings, CodeLocation, Finding, PlanUsage, PriorFinding, Review, RunStep, Scope } from '../shared/types.ts'
 import { FOLLOW_UP_SCHEMA, PASS_SCHEMA, VERIFY_SCHEMA, applyVerdict, followUpPrompt, passPrompt, readPassAnswer, verifyPrompt } from './ai.ts'
 import type { FollowUpAnswer, ModuleContext, PassAnswer, VerifyAnswer } from './ai.ts'
-import { buildModule, checkTemplate, findingsFromHits, readFacts, refineHits } from './checks.ts'
-import type { Hit, ScanHint } from './checks.ts'
+import { buildCopy, buildModule, checkTemplate, findingsFromHits, readFacts, refineHits } from './checks.ts'
+import type { BuildPlace, Hit, ScanHint } from './checks.ts'
 import { PlanLimitError, askClaude } from './claude.ts'
-import { Limiter, StoppedError, git } from './command.ts'
+import { Limiter, StoppedError, moduleGit } from './command.ts'
 import { parseReview, splitBody } from './markdown.ts'
 import { fetchVersions, lastApproved, newestVersion } from './portal.ts'
 import type { PortalVersion } from './portal.ts'
@@ -36,6 +36,8 @@ export interface RunnerOptions {
 	store: ReviewStore
 	settings: () => AppSettings
 	onUsage?: (usage: PlanUsage) => void
+	/** Port of this app's server, kept out of reach of the modules it builds. */
+	appPort?: number
 	/** For tests. */
 	claudeCommand?: string
 	versions?: (module: string) => Promise<PortalVersion[]>
@@ -164,6 +166,7 @@ export class Runner {
 				r.runStatus = 'finished'
 				r.runError = undefined
 			})
+			rmSync(join(paths.data, 'builds', id), { recursive: true, force: true })
 			writeReviewFile(paths, store, id)
 		} catch (e) {
 			if (!store.get(id)) return
@@ -185,6 +188,7 @@ export class Runner {
 		const settings = this.o.settings()
 		const options = { signal, env: { ...process.env, COMPANION_REVIEW_ROOT: paths.root, COMPANION_TEMPLATES_DIR: paths.templates, COMPANION_MODULES_DIR: paths.modules } }
 		const contextDir = join(store.folder(id), 'context')
+		const place: BuildPlace = { dir: join(paths.data, 'builds', id), appPort: this.o.appPort }
 		mkdirSync(contextDir, { recursive: true })
 
 		// Always runs: the folder may be on another version since the last time.
@@ -207,14 +211,14 @@ export class Runner {
 			const from = previousTag ? await baseline(moduleDir, previousTag, seenEarlier) : undefined
 			if (from && previousTag) this.saveCommit(module, previousTag, from.commit)
 			if (from?.warning) warnings.push(from.warning)
-			writeFileSync(join(contextDir, 'commits.txt'), await git(moduleDir, ['log', '--no-merges', '--format=%h %s%n%b', from ? `${from.commit}..HEAD` : 'HEAD'], options))
+			writeFileSync(join(contextDir, 'commits.txt'), await moduleGit(moduleDir, ['log', '--no-merges', '--format=%h %s%n%b', from ? `${from.commit}..HEAD` : 'HEAD'], options))
 			if (from && review.scope !== 'module') {
 				data.changed = await changedFiles(moduleDir, from.commit, 'HEAD')
 				// Generated or packed files would drown the rest. They're named, so nobody takes them for unchanged.
 				const leftOut = data.changed.filter((f) => f === 'yarn.lock' || /^\.yarn\/(cache|releases)\//.test(f))
 				const code = leftOut.filter((f) => f !== 'yarn.lock')
 				if (code.length > 0) warnings.push(`This release changes ${code.slice(0, 5).join(', ')}${code.length > 5 ? ` and ${code.length - 5} more` : ''}. No check reads these files, so look at them yourself.`)
-				const diff = await git(moduleDir, ['diff', '--no-ext-diff', `${from.commit}..HEAD`, '--', '.', ':(exclude)yarn.lock', ':(exclude).yarn/cache', ':(exclude).yarn/releases'], options)
+				const diff = await moduleGit(moduleDir, ['diff', '--no-ext-diff', `${from.commit}..HEAD`, '--', '.', ':(exclude)yarn.lock', ':(exclude).yarn/cache', ':(exclude).yarn/releases'], options)
 				writeFileSync(join(contextDir, 'changes.diff'), `${leftOut.length > 0 ? `Changed but not shown here: ${leftOut.join(', ')}\n\n` : ''}${diff}`)
 			}
 			const earlier = this.previousReview(review, previousTag)
@@ -266,15 +270,16 @@ export class Runner {
 
 		await this.step(id, 'build', async (activity) => {
 			if (!settings.runBuild) return 'Turned off in the settings'
-			const b = await buildModule(data.moduleDir, join(paths.data, 'build-home'), store.need(id).facts!, { ...options, timeoutMs: 15 * 60_000 }, activity)
+			const b = await buildModule(data.moduleDir, place, store.need(id).facts!, { ...options, timeoutMs: 15 * 60_000 }, activity)
 			const result = this.addHits('build', b.hits, rulesNow())
 			return b.hits.length > 0 ? result : { ...result, message: `Passed: ${b.ran.map((c) => `yarn ${c}`).join(', ')}` }
 		})
 
+		const packages = join(buildCopy(place), 'node_modules')
 		const context = (): ModuleContext => {
 			const r = store.need(id)
 			const dismissed = [...loadSettings(paths.rules).dismissed, ...loadSettings(paths.rules, r.module).dismissed]
-			return { module: r.module, tag: r.tag, previousTag: r.previousTag, newModule: r.newModule, scope: r.scope, facts: r.facts!, moduleDir: data.moduleDir, contextDir, rulesDir: paths.rules, dismissed }
+			return { module: r.module, tag: r.tag, previousTag: r.previousTag, newModule: r.newModule, scope: r.scope, facts: r.facts!, moduleDir: data.moduleDir, packagesDir: existsSync(packages) ? packages : null, contextDir, rulesDir: paths.rules, dismissed }
 		}
 		const ask = <T>(prompt: string, schema: object, name: string, activity: (text: string) => void, model = settings.model) => {
 			writeFileSync(join(contextDir, '..', `prompt-${name}.md`), prompt)
@@ -284,7 +289,7 @@ export class Runner {
 						prompt,
 						schema,
 						cwd: data.moduleDir,
-						extraDirs: [contextDir, store.need(id).facts!.template?.dir ?? paths.templates],
+						extraDirs: [contextDir, store.need(id).facts!.template?.dir ?? paths.templates, ...(existsSync(packages) ? [packages] : [])],
 						model,
 						timeoutMs: settings.minutesPerCall * 60_000,
 						signal,

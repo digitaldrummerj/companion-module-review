@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { findPaths } from '../engine/workspace.ts'
@@ -11,13 +13,25 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 	console.error(`Not a port: ${values.port}`)
 	process.exit(2)
 }
-const url = `http://127.0.0.1:${port}`
 const paths = findPaths()
-const app = new App(join(dirname(dirname(import.meta.dirname)), 'dist', 'web'))
+
+/** Kept between starts, so a page that is still open goes on working. */
+function pageKey(): string {
+	const file = join(paths.data, 'key')
+	if (existsSync(file)) return readFileSync(file, 'utf8').trim()
+	const key = randomBytes(24).toString('base64url')
+	mkdirSync(paths.data, { recursive: true })
+	writeFileSync(file, key, { mode: 0o600 })
+	return key
+}
+const key = pageKey()
+// After the #, so it's never sent anywhere.
+const url = `http://127.0.0.1:${port}/#key=${key}`
+const app = new App(join(dirname(dirname(import.meta.dirname)), 'dist', 'web'), key)
 
 const openPage = () => {
 	if (values['no-open']) return
-	const [command, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]]
+	const [command, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url.replace(/&/g, '^&')]] : ['xdg-open', [url]]
 	spawn(command as string, args as string[], { stdio: 'ignore', detached: true }).on('error', () => {}).unref()
 }
 
@@ -28,7 +42,7 @@ const server = await app.listen(port).catch((e: NodeJS.ErrnoException) => {
 	openPage()
 	process.exit(1)
 })
-const api = addApi(app, paths)
+const api = addApi(app, paths, { port })
 console.log(`Review desk: ${url}\nReviews:     ${paths.reviews}\nPress Ctrl+C to stop. Your edits are saved; a running review can be resumed.`)
 openPage()
 

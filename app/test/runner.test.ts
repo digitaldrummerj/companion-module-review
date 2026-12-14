@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, lstatSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { PortalVersion } from '../src/engine/portal.ts'
@@ -209,8 +209,13 @@ test("a module can't point at files outside its folder", async () => {
 		unlinkSync(file)
 		symlinkSync(join(w.dir, 'secret.txt'), file)
 		sh(dir, 'config', 'core.symlinks', 'true')
+		// And hooks that the module's install step set up.
+		write(dir, { 'hooks/post-checkout': `#!/bin/sh\ntouch '${w.dir}/hook-ran'\n` })
+		chmodSync(join(dir, 'hooks/post-checkout'), 0o755)
+		sh(dir, 'config', 'core.hooksPath', join(dir, 'hooks'))
 		await checkoutModule(w.paths.modules, 'acme-box', 'v1.0.0', {}, repo)
 		assert.ok(!lstatSync(file).isSymbolicLink())
+		assert.ok(!existsSync(join(w.dir, 'hook-ran')))
 		assert.equal(await quote(dir, 'HEAD', { file: '../../secret.txt', line: 1 }), undefined)
 	} finally {
 		w.remove()

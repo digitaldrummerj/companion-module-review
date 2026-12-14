@@ -93,6 +93,10 @@ export async function runOk(command: string, args: string[], options: CommandOpt
 
 export const git = (dir: string, args: string[], options: CommandOptions = {}): Promise<string> => runOk('git', ['-C', dir, ...args], options)
 
+/** For a module's clone: never runs hooks or helpers that the module's own tools may have set up there. */
+export const SAFE_GIT = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'] as const
+export const moduleGit = (dir: string, args: string[], options: CommandOptions = {}): Promise<string> => git(dir, [...SAFE_GIT, ...args], options)
+
 /** Lets at most `max` tasks run at the same time; the rest wait their turn. */
 export class Limiter {
 	private running = 0

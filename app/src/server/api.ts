@@ -33,7 +33,7 @@ export interface Api {
 	stop: () => void
 }
 
-export function addApi(app: App, paths: Paths, options: { claudeCommand?: string; offline?: boolean } = {}): Api {
+export function addApi(app: App, paths: Paths, options: { claudeCommand?: string; offline?: boolean; port?: number } = {}): Api {
 	const store = new ReviewStore(paths.data)
 	const settingsFile = join(paths.data, 'settings.json')
 	let settings: AppSettings = { ...DEFAULT_SETTINGS, ...readJson<Partial<AppSettings>>(settingsFile) }
@@ -47,6 +47,7 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 		store,
 		settings: () => settings,
 		claudeCommand: options.claudeCommand,
+		appPort: options.port,
 		onUsage: (u) => {
 			// The window closest to its limit is the one that matters.
 			if (!usage || u.utilization >= usage.utilization || u.window === usage.window) usage = u

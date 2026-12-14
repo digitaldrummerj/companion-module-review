@@ -1,9 +1,9 @@
 // The scripted checks: what they find is certain, so nobody has to verify it.
-import { existsSync, lstatSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { EffectiveRule, Finding, ModuleFacts, Severity } from '../shared/types.ts'
-import { git, run } from './command.ts'
+import { moduleGit, run } from './command.ts'
 import type { CommandOptions } from './command.ts'
 import { matchesGlob, ruleForCheck } from './rules.ts'
 import { buildEnv, sandboxed } from './sandbox.ts'
@@ -135,7 +135,7 @@ export async function refineHits(hits: Hit[], moduleDir: string, templateDir: st
 			const template = readModuleFile(templateDir, hit.file)
 			if (module !== undefined && template !== undefined) {
 				if (hit.file === '.prettierignore') {
-					tracked ??= (await git(moduleDir, ['ls-files'])).split('\n').filter(Boolean)
+					tracked ??= (await moduleGit(moduleDir, ['ls-files'])).split('\n').filter(Boolean)
 					const refined = refinePrettierignore(hit, module, template, tracked, allow)
 					if (refined) out.push(refined)
 					continue
@@ -166,30 +166,46 @@ export interface BuildResult {
 	ran: string[]
 }
 
-export async function buildModule(moduleDir: string, home: string, facts: Pick<ModuleFacts, 'language'>, options: CommandOptions, onActivity: (text: string) => void): Promise<BuildResult> {
-	const pkg = JSON.parse(readModuleFile(moduleDir, 'package.json') ?? '{}') as { scripts?: Record<string, string> }
+export interface BuildPlace {
+	/** Folder for this build only. Holds the copy of the module and its home folder. */
+	dir: string
+	/** Port of this app, which the build must not reach. */
+	appPort?: number
+}
+
+export const buildCopy = (place: BuildPlace): string => join(place.dir, 'module')
+
+/**
+ * Builds a copy of the submitted files, never the clone itself. The copy has no git data, so the
+ * module's code can't leave anything behind that a later git command or check would trust.
+ */
+export async function buildModule(moduleDir: string, place: BuildPlace, facts: Pick<ModuleFacts, 'language'>, options: CommandOptions, onActivity: (text: string) => void): Promise<BuildResult> {
+	const copy = buildCopy(place)
+	const home = join(place.dir, 'home')
+	onActivity('Copying the files')
+	rmSync(place.dir, { recursive: true, force: true })
+	mkdirSync(copy, { recursive: true })
+	mkdirSync(home, { recursive: true })
+	await moduleGit(moduleDir, ['-c', 'core.symlinks=false', 'checkout-index', '--all', '--force', `--prefix=${copy}/`], options)
+
+	const pkg = JSON.parse(readModuleFile(copy, 'package.json') ?? '{}') as { scripts?: Record<string, string> }
 	const hits: Hit[] = []
 	const ran: string[] = []
 	const yarn = async (label: string, args: string[], check: string, severity: Severity): Promise<boolean> => {
 		onActivity(label)
 		ran.push(args.join(' '))
-		const [command, all] = sandboxed('yarn', args, moduleDir, home)
-		const r = await run(command, all, { ...options, cwd: moduleDir, env: buildEnv(home) })
+		const [command, all] = sandboxed('yarn', args, place.dir, place.appPort)
+		const r = await run(command, all, { ...options, cwd: copy, env: buildEnv(home) })
 		if (r.code === 0) return true
-		hits.push({ check, severity, file: 'package.json', message: `\`yarn ${args.join(' ')}\` fails`, code: withoutLocalPaths(tail(r.output), moduleDir) })
+		hits.push({ check, severity, file: 'package.json', message: `\`yarn ${args.join(' ')}\` fails`, code: withoutLocalPaths(withoutLocalPaths(tail(r.output), copy), home) })
 		return false
 	}
-	try {
-		if (!(await yarn('Installing packages', ['install', '--immutable'], 'BUILD-INSTALL', 'critical'))) return { hits, ran }
-		await yarn('Building', ['package'], 'BUILD-PACKAGE', 'critical')
-		if (facts.language === 'TS' && pkg.scripts?.lint) await yarn('Running the lint check', ['lint'], 'LINT', 'high')
-		const test = pkg.scripts?.test
-		if (test && !/no test specified/.test(test)) await yarn('Running the tests', ['test'], 'TEST-FAIL', 'high')
-		return { hits, ran }
-	} finally {
-		// Installing with another Yarn version can rewrite the lockfile. Leave the copy as submitted.
-		await run('git', ['-C', moduleDir, 'checkout', '--quiet', '--', '.']).catch(() => {})
-	}
+	if (!(await yarn('Installing packages', ['install', '--immutable'], 'BUILD-INSTALL', 'critical'))) return { hits, ran }
+	await yarn('Building', ['package'], 'BUILD-PACKAGE', 'critical')
+	if (facts.language === 'TS' && pkg.scripts?.lint) await yarn('Running the lint check', ['lint'], 'LINT', 'high')
+	const test = pkg.scripts?.test
+	if (test && !/no test specified/.test(test)) await yarn('Running the tests', ['test'], 'TEST-FAIL', 'high')
+	return { hits, ran }
 }
 
 // ── From hits to findings ────────────────────────────────────────────────────

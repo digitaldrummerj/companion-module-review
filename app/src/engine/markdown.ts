@@ -64,7 +64,7 @@ export function sourceLinks(f: Finding, base: string | null | undefined): string
 	return f.locations
 		.map((l) => {
 			const label = `${l.file}${l.line ? `:${l.line}${l.endLine && l.endLine !== l.line ? `-${l.endLine}` : ''}` : ''}`
-			if (!base || l.file.startsWith('node_modules/') || l.file.startsWith('/')) return `\`${label}\``
+			if (!base || l.file.includes('node_modules/') || l.file.startsWith('/')) return `\`${label}\``
 			const lines = l.line ? `#L${l.line}${l.endLine && l.endLine !== l.line ? `-L${l.endLine}` : ''}` : ''
 			return `[\`${label}\`](${base}/${l.file.split('/').map(encodeURIComponent).join('/')}${lines})`
 		})

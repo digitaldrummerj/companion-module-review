@@ -1,4 +1,5 @@
 // A small web server for one person on one computer.
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
@@ -32,9 +33,12 @@ export class App {
 	private readonly routes: Route[] = []
 	private readonly listeners = new Set<ServerResponse>()
 	private readonly webDir: string
+	private readonly key: Buffer
 
-	constructor(webDir: string) {
+	/** key: only the page that was opened with it can use the server, no other program on this computer. */
+	constructor(webDir: string, key: string) {
 		this.webDir = webDir
+		this.key = digest(key)
 	}
 
 	/** path like "/api/reviews/:id". */
@@ -71,8 +75,10 @@ export class App {
 			if (origin && !own.has(origin.replace(/^http:\/\//, ''))) throw new HttpError(403, 'Requests from other websites are not allowed')
 			const url = new URL(req.url ?? '/', `http://${req.headers.host}`)
 			if (!url.pathname.startsWith('/api/')) return this.file(url.pathname, res)
+			// The browser can't send a header with the event stream, so that one has it in the address.
+			const given = url.pathname === '/api/events' ? url.searchParams.get('key') : req.headers['x-review-key']
+			if (typeof given !== 'string' || !timingSafeEqual(digest(given), this.key)) throw new HttpError(401, 'Open the app with the address that `npm start` shows')
 			if (url.pathname === '/api/events') return this.events(req, res)
-			if (req.method !== 'GET' && req.headers['x-review-app'] !== '1') throw new HttpError(403, 'This request did not come from the app')
 
 			for (const route of this.routes) {
 				const m = route.method === req.method && route.pattern.exec(url.pathname)
@@ -115,6 +121,8 @@ export class App {
 		for (const r of this.listeners) r.end()
 	}
 }
+
+const digest = (text: string) => createHash('sha256').update(text).digest()
 
 function json(res: ServerResponse, status: number, body: unknown): void {
 	res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })

@@ -28,10 +28,10 @@ async function setUp() {
 	writeReviewFile(w.paths, store, review().id)
 	write(w.dir, { 'web/index.html': '<p>page</p>', 'private.txt': 'private' })
 	const port = await freePort()
-	const app = new App(join(w.dir, 'web'))
+	const app = new App(join(w.dir, 'web'), 'the-key')
 	const api = addApi(app, w.paths, { offline: true })
 	const server = await app.listen(port)
-	const call = async (method: string, path: string, body?: object, headers: Record<string, string> = { 'x-review-app': '1' }) => {
+	const call = async (method: string, path: string, body?: object, headers: Record<string, string> = { 'x-review-key': 'the-key' }) => {
 		const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body && JSON.stringify(body) })
 		const text = await r.text()
 		return { status: r.status, text, json: r.headers.get('content-type')?.includes('json') ? JSON.parse(text) : undefined }
@@ -44,12 +44,14 @@ async function setUp() {
 
 const id = review().id
 
-test('other websites cannot use the server', async () => {
+test('other websites and other programs cannot use the server', async () => {
 	const w = await setUp()
 	try {
 		assert.equal(await w.withHost('evil.example'), 403)
-		assert.equal((await w.call('POST', `/api/reviews/${id}/stop`, {}, { origin: 'http://evil.example', 'x-review-app': '1' })).status, 403)
-		assert.equal((await w.call('POST', `/api/reviews/${id}/stop`, {}, {})).status, 403, 'a plain form post has no app header')
+		assert.equal((await w.call('POST', `/api/reviews/${id}/stop`, {}, { origin: 'http://evil.example', 'x-review-key': 'the-key' })).status, 403)
+		assert.equal((await w.call('POST', `/api/reviews/${id}/stop`, {}, {})).status, 401, 'nothing works without the key')
+		assert.equal((await w.call('GET', '/api/threads', undefined, { 'x-review-key': 'guess' })).status, 401)
+		assert.equal((await w.call('GET', '/api/events', undefined, {})).status, 401)
 		assert.equal((await w.call('GET', '/api/threads')).status, 200)
 		for (const path of ['/../private.txt', '/%2e%2e/private.txt', '/..%2fprivate.txt']) assert.ok(!(await w.call('GET', path)).text.includes('private'))
 		assert.equal((await w.call('GET', '/api/files/..%2f..%2fx/private.txt')).status, 400)
