@@ -16,3 +16,12 @@ diff*
 release*
 # Headless Playwright output (screenshots, snapshots, console logs) from the review-live-test skill
 /.playwright-mcp/
+
+# Review app: installed packages, the built page, and each reviewer's local data (drafts, run logs)
+/app/node_modules/
+/app/dist/
+/.review-data/
+# The diff* / release* patterns above are for scratch files at any level; keep app and rule files
+!/app/src/**/diff*
+!/app/src/**/release*
+!/rules/**/release*

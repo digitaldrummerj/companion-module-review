@@ -1,0 +1,37 @@
+{
+  "name": "companion-review-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local review desk for Bitfocus Companion modules: runs the rules, lets you edit the findings, writes the review.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "npm run --silent build && node src/server/main.ts",
+    "build": "vite build --logLevel warn",
+    "dev": "node --watch-path=src/server --watch-path=src/engine --watch-path=src/shared src/server/main.ts --no-open",
+    "dev:web": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "sync-scripts": "node scripts/sync-scripts.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
+    "@fontsource/commit-mono": "^5.3.1",
+    "@vitejs/plugin-react": "^6.3.1",
+    "dompurify": "^3.5.1",
+    "markdownlint": "^0.42.2",
+    "marked": "^18.4.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.3",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2"
+  }
+}
