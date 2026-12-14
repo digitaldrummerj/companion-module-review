@@ -76,13 +76,19 @@ export async function planSubmit(paths: Paths, store: ReviewStore, id: string, v
 		else {
 			const behind = (await git(paths.root, ['rev-list', '--count', `${BRANCH}..origin/${BRANCH}`])).trim()
 			add(behind === '0', behind === '0' ? 'Up to date with GitHub' : `GitHub has ${behind} newer commits. Run \`git pull\` first.`)
-			const ahead = (await git(paths.root, ['log', '--format=%h %s', `origin/${BRANCH}..${BRANCH}`])).trim().split('\n').filter(Boolean).filter((l) => !review.delivery?.commit || !review.delivery.commit.startsWith(l.split(' ')[0]!))
+			const ahead = (await git(paths.root, ['log', '--format=%h %s', `origin/${BRANCH}..${BRANCH}`]))
+				.trim()
+				.split('\n')
+				.filter(Boolean)
+				.filter((l) => !review.delivery?.commit || !review.delivery.commit.startsWith(l.split(' ')[0]!))
 			if (ahead.length > 0) add(false, `These commits of yours are pushed too: ${ahead.join('; ')}`, false)
 		}
 	}
 	add(!review.changedOutside, review.changedOutside ? 'The review file was changed outside the app. Choose which version counts.' : 'The review file is up to date')
 	if (review.lint.length > 0) add(false, `The markdown has ${review.lint.length} formatting ${review.lint.length === 1 ? 'problem' : 'problems'}`, false)
-	const unsure = review.findings.filter((f) => f.status === 'open' && severityInfo(f.severity).blocking && (f.verification === 'uncertain' || f.verification === 'pending' || f.verification === 'failed'))
+	const unsure = review.findings.filter(
+		(f) => f.status === 'open' && severityInfo(f.severity).blocking && (f.verification === 'uncertain' || f.verification === 'pending' || f.verification === 'failed'),
+	)
 	if (unsure.length > 0) add(false, `${unsure.length} blocking ${unsure.length === 1 ? 'finding needs' : 'findings need'} your check`, false)
 
 	const status = await versions(review.module)
@@ -92,7 +98,14 @@ export async function planSubmit(paths: Paths, store: ReviewStore, id: string, v
 
 	const web = await repoWebUrl(paths.root)
 	const reviewUrl = web ? `${web}/blob/${BRANCH}/reviews/${review.module}/${review.fileName}` : null
-	return { approved: isApproved(review), checks, commitMessage: commitMessage(review), portalUrl: portalPage(review.module), reviewUrl, portalMessage: portalMessage(review, reviewUrl ?? '(link to the review)') }
+	return {
+		approved: isApproved(review),
+		checks,
+		commitMessage: commitMessage(review),
+		portalUrl: portalPage(review.module),
+		reviewUrl,
+		portalMessage: portalMessage(review, reviewUrl ?? '(link to the review)'),
+	}
 }
 
 /**
@@ -144,8 +157,7 @@ export async function commitAndPush(paths: Paths, store: ReviewStore, id: string
 	})
 }
 
-export const isWaitingForPortal = (d: Delivery | undefined): boolean =>
-	!!d?.pushedAt && (!d.deliveredAt || (d.portalStatus === 'APPROVED' && (!d.build || d.build.outcome === 'waiting')))
+export const isWaitingForPortal = (d: Delivery | undefined): boolean => !!d?.pushedAt && (!d.deliveredAt || (d.portalStatus === 'APPROVED' && (!d.build || d.build.outcome === 'waiting')))
 
 /** Looks whether the reviewer clicked in the portal, and how the build of an approved version went. */
 export async function refreshDelivery(store: ReviewStore, id: string, versions: (m: string) => Promise<PortalVersion[]> = fetchVersions): Promise<void> {

@@ -27,10 +27,7 @@ test('version ranges', () => {
 })
 
 test('a rule file is parsed into its settings and sections', () => {
-	const r = rule(
-		'title: Stops everything\nseverity: high\ncheck: ai\ngroup: lifecycle\napplies: { api: ">=1.0" }',
-		'## Bad\n\n```ts\n## not a heading\n```\n\n## Good\n\nfine\n',
-	)
+	const r = rule('title: Stops everything\nseverity: high\ncheck: ai\ngroup: lifecycle\napplies: { api: ">=1.0" }', '## Bad\n\n```ts\n## not a heading\n```\n\n## Good\n\nfine\n')
 	assert.equal(r.severity, 'high')
 	assert.equal(r.covers, 'changed')
 	assert.match(r.sections.bad!, /## not a heading/)

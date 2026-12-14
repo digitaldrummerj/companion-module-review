@@ -169,7 +169,11 @@ export function RulesPage({ ruleId }: { ruleId: string }) {
 						<span>{CHECKS[rule.check]}</span>
 						<code>{rule.file}</code>
 					</p>
-					{!rule.on && <Banner kind="info">Doesn't run{module ? ` for ${module}` : ''}: {rule.offReason}</Banner>}
+					{!rule.on && (
+						<Banner kind="info">
+							Doesn't run{module ? ` for ${module}` : ''}: {rule.offReason}
+						</Banner>
+					)}
 					{rule.on && rule.settingFrom && rule.setting?.reason && <Banner kind="info">{rule.setting.reason}</Banner>}
 					{SECTIONS.map(
 						([key, title]) =>

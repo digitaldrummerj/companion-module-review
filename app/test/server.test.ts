@@ -37,8 +37,7 @@ async function setUp() {
 		return { status: r.status, text, json: r.headers.get('content-type')?.includes('json') ? JSON.parse(text) : undefined }
 	}
 	/** fetch doesn't let a test change the Host header. */
-	const withHost = (host: string) =>
-		new Promise<number>((resolve) => request({ port, host: '127.0.0.1', path: '/api/threads', headers: { host } }, (r) => resolve(r.resume().statusCode!)).end())
+	const withHost = (host: string) => new Promise<number>((resolve) => request({ port, host: '127.0.0.1', path: '/api/threads', headers: { host } }, (r) => resolve(r.resume().statusCode!)).end())
 	return { ...w, port, call, withHost, close: () => (api.stop(), app.closeEvents(), server.close(), w.remove()) }
 }
 
@@ -86,7 +85,8 @@ test('an older review that was not sent can be opened for editing, a sent one on
 	try {
 		const name = 'review-old-box-v1.0.0-20261101-100000.md'
 		write(w.paths.reviews, {
-			[`old-box/${name}`]: '# Review: old\n\n| Field | Value |\n| --- | --- |\n| **Version** | v1.0.0 |\n\n## Verdict: ❌ Changes Required\n\n## 🟠 High\n\n### H1: A\n\ntext\n\n### H2: B\n\nsee [H1: A](#h1-a)\n',
+			[`old-box/${name}`]:
+				'# Review: old\n\n| Field | Value |\n| --- | --- |\n| **Version** | v1.0.0 |\n\n## Verdict: ❌ Changes Required\n\n## 🟠 High\n\n### H1: A\n\ntext\n\n### H2: B\n\nsee [H1: A](#h1-a)\n',
 			'other-module/review-other-module-v1.0.0-20261101-100000.md': '# x\n',
 		})
 		write(w.paths.reviews, { 'TRACKER.md': readFileSync(w.paths.tracker, 'utf8').replace('other-module/x.md', 'other-module/review-other-module-v1.0.0-20261101-100000.md') })

@@ -38,13 +38,26 @@ function Page() {
 	const group = groups?.find((g) => g.module === a)
 
 	const page = () => {
-		if (error && !groups) return <main className="page"><Banner kind="bad">{error}</Banner></main>
+		if (error && !groups)
+			return (
+				<main className="page">
+					<Banner kind="bad">{error}</Banner>
+				</main>
+			)
 		if (kind === 'review' && a) return <ReviewPage key={a} id={a} />
 		if (kind === 'file' && a && b) return <FilePage key={b} module={a} name={b} state={group?.threads.find((t) => t.files.includes(`${a}/${b}`))?.state} />
 		if (kind === 'version' && a && b) {
 			const thread = group?.threads.find((t) => t.tag === b)
 			if (thread && group) return <VersionPage key={`${a}@${b}`} thread={thread} group={group} workspace={workspace} />
-			return <main className="page">{groups && <Banner kind="info">{a} {b} is no longer in the queue.</Banner>}</main>
+			return (
+				<main className="page">
+					{groups && (
+						<Banner kind="info">
+							{a} {b} is no longer in the queue.
+						</Banner>
+					)}
+				</main>
+			)
 		}
 		if (kind === 'rules') return <RulesPage ruleId={place.slice(1).join('/')} />
 		if (kind === 'settings') return <SettingsPage workspace={workspace} />

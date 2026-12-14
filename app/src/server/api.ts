@@ -275,7 +275,12 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 	app.on('GET', '/api/rules', ({ query }) => {
 		const module = query.get('module')
 		if (module) assertModuleName(module)
-		const latest = module ? store.all().filter((r) => r.module === module && r.facts).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined
+		const latest = module
+			? store
+					.all()
+					.filter((r) => r.module === module && r.facts)
+					.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+			: undefined
 		const target = latest && { facts: latest.facts!, tag: latest.tag, previousTag: latest.previousTag, newModule: latest.newModule }
 		const forModule = module ? loadSettings(paths.rules, module) : { rules: {}, dismissed: [] }
 		return {

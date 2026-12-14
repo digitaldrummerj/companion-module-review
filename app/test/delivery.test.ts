@@ -9,7 +9,9 @@ import { writeReviewFile } from '../src/engine/reviewfile.ts'
 import { ReviewStore } from '../src/engine/store.ts'
 import { finding, review, sh, tempWorkspace, write } from './helpers.ts'
 
-const portal = (status: string, over: Partial<PortalVersion> = {}) => async (): Promise<PortalVersion[]> => [{ gitTag: 'v1.1.0', status, published: false, buildLogUrl: null, createdAt: '2026-12-09T00:00:00Z', ...over }]
+const portal =
+	(status: string, over: Partial<PortalVersion> = {}) =>
+	async (): Promise<PortalVersion[]> => [{ gitTag: 'v1.1.0', status, published: false, buildLogUrl: null, createdAt: '2026-12-09T00:00:00Z', ...over }]
 
 function setUp() {
 	const w = tempWorkspace()
@@ -17,7 +19,12 @@ function setUp() {
 	sh(w.dir, 'init', '-q', '--bare', '-b', 'main', remote)
 	write(w.dir, { '.gitignore': '/.review-data/\n/remote.git/\n/rules/\n' })
 	sh(w.dir, 'init', '-q', '-b', 'main')
-	for (const [k, v] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['commit.gpgsign', 'false']] as const) sh(w.dir, 'config', k, v)
+	for (const [k, v] of [
+		['user.name', 'Test'],
+		['user.email', 'test@example.com'],
+		['commit.gpgsign', 'false'],
+	] as const)
+		sh(w.dir, 'config', k, v)
 	sh(w.dir, 'remote', 'add', 'origin', remote)
 	sh(w.dir, 'add', '-A')
 	sh(w.dir, 'commit', '-qm', 'start')

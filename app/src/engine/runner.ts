@@ -140,7 +140,10 @@ export class Runner {
 		if (this.pumping) return
 		this.pumping = true
 		try {
-			const queued = this.o.store.all().filter((r) => r.runStatus === 'queued').sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+			const queued = this.o.store
+				.all()
+				.filter((r) => r.runStatus === 'queued')
+				.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 			for (const r of queued) {
 				if (this.active.size >= Math.max(1, this.o.settings().parallelReviews)) break
 				if ([...this.active.keys()].some((id) => this.o.store.get(id)?.module === r.module)) continue
@@ -195,62 +198,75 @@ export class Runner {
 		mkdirSync(contextDir, { recursive: true })
 
 		// Always runs: the folder may be on another version since the last time.
-		await this.step(id, 'module', async () => {
-			const { module, tag } = store.need(id)
-			const versions = await (this.o.versions ?? fetchVersions)(module)
-			const current = newestVersion(versions, tag)
-			if (!current) throw new Error(`The portal has no version ${tag} of ${module}`)
-			const previousTag = lastApproved(versions.filter((v) => !sameTag(v.gitTag, tag)))
-			const seenEarlier = previousTag ? (this.reviewedCommit(module, previousTag) ?? this.savedCommit(module, previousTag) ?? (await knownTagCommit(paths.modules, module, previousTag))) : undefined
-			// Saved before fetching, which overwrites the local tag.
-			if (previousTag && seenEarlier) this.saveCommit(module, previousTag, seenEarlier)
-			const moduleDir = await checkoutModule(paths.modules, module, tag, options, this.o.repoUrl?.(module))
-			const { facts, hints, warnings } = await readFacts(paths.scripts, moduleDir, tag, options)
-			const review = store.need(id)
-			const data: RunData = { moduleDir, hints }
-			if (review.facts && review.facts.reviewCommit !== facts.reviewCommit && review.steps.some((s) => s.id !== 'module' && s.status === 'done')) {
-				throw new Error(`The maintainer changed ${tag} since this review started. Start a new review of it.`)
-			}
-			const from = previousTag ? await baseline(moduleDir, previousTag, seenEarlier) : undefined
-			if (from && previousTag) this.saveCommit(module, previousTag, from.commit)
-			if (from?.warning) warnings.push(from.warning)
-			writeFileSync(join(contextDir, 'commits.txt'), await moduleGit(moduleDir, ['log', '--no-merges', '--format=%h %s%n%b', from ? `${from.commit}..HEAD` : 'HEAD'], options))
-			if (from && review.scope !== 'module') {
-				data.changed = await changedFiles(moduleDir, from.commit, 'HEAD')
-				// Generated or packed files would drown the rest. They're named, so nobody takes them for unchanged.
-				const leftOut = data.changed.filter((f) => f === 'yarn.lock' || /^\.yarn\/(cache|releases)\//.test(f))
-				const code = leftOut.filter((f) => f !== 'yarn.lock')
-				if (code.length > 0) warnings.push(`This release changes ${code.slice(0, 5).join(', ')}${code.length > 5 ? ` and ${code.length - 5} more` : ''}. No check reads these files, so look at them yourself.`)
-				const diff = await moduleGit(moduleDir, ['diff', '--no-ext-diff', '--no-textconv', `${from.commit}..HEAD`, '--', '.', ':(exclude)yarn.lock', ':(exclude).yarn/cache', ':(exclude).yarn/releases'], options)
-				writeFileSync(join(contextDir, 'changes.diff'), `${leftOut.length > 0 ? `Changed but not shown here: ${leftOut.join(', ')}\n\n` : ''}${diff}`)
-			}
-			const earlier = this.previousReview(review, versions.filter((v) => v.status === 'APPROVED'))
-			if (earlier) {
-				data.previousReview = earlier.path
-				writeFileSync(join(contextDir, 'previous-review.md'), earlier.text)
-			}
-			writeFileSafely(this.dataFile(id), JSON.stringify(data))
-			const groups = loadGroups(paths.rules)
-			store.update(id, (r) => {
-				r.previousTag = previousTag
-				r.newModule = previousTag === null
-				r.facts = { ...facts, template: r.facts?.template, yarnrcTemplate: r.facts?.yarnrcTemplate }
-				r.warnings = warnings
-				if (current.status !== 'PENDING') r.warnings.push(`The portal shows ${tag} as ${current.status.toLowerCase()}, not as waiting for review.`)
-				if (earlier) r.followUp ??= { file: earlier.path.split('/')[1]!, tag: earlier.tag, date: earlier.at.slice(0, 10), verdict: '❌ Changes Required', findings: [] }
-				const plan: [string, string][] = [
-					['module', 'Get the module'],
-					['template', 'Compare with the template'],
-					['build', 'Build, lint and test'],
-					...groups.map((g): [string, string] => [`pass:${g.id}`, g.title]),
-					...(earlier ? [['follow-up', `Check the findings of ${earlier.tag}`] as [string, string]] : []),
-					['merge', 'Merge findings about the same problem'],
-					['verify', 'Second opinion on blocking findings'],
-				]
-				r.steps = plan.map(([stepId, label]) => r.steps.find((s) => s.id === stepId) ?? { id: stepId, label, status: 'waiting' })
-			})
-			return `${facts.language}, API ${facts.apiLevel}${data.changed ? `, ${data.changed.length} changed files since ${previousTag}` : ''}`
-		}, true)
+		await this.step(
+			id,
+			'module',
+			async () => {
+				const { module, tag } = store.need(id)
+				const versions = await (this.o.versions ?? fetchVersions)(module)
+				const current = newestVersion(versions, tag)
+				if (!current) throw new Error(`The portal has no version ${tag} of ${module}`)
+				const previousTag = lastApproved(versions.filter((v) => !sameTag(v.gitTag, tag)))
+				const seenEarlier = previousTag ? (this.reviewedCommit(module, previousTag) ?? this.savedCommit(module, previousTag) ?? (await knownTagCommit(paths.modules, module, previousTag))) : undefined
+				// Saved before fetching, which overwrites the local tag.
+				if (previousTag && seenEarlier) this.saveCommit(module, previousTag, seenEarlier)
+				const moduleDir = await checkoutModule(paths.modules, module, tag, options, this.o.repoUrl?.(module))
+				const { facts, hints, warnings } = await readFacts(paths.scripts, moduleDir, tag, options)
+				const review = store.need(id)
+				const data: RunData = { moduleDir, hints }
+				if (review.facts && review.facts.reviewCommit !== facts.reviewCommit && review.steps.some((s) => s.id !== 'module' && s.status === 'done')) {
+					throw new Error(`The maintainer changed ${tag} since this review started. Start a new review of it.`)
+				}
+				const from = previousTag ? await baseline(moduleDir, previousTag, seenEarlier) : undefined
+				if (from && previousTag) this.saveCommit(module, previousTag, from.commit)
+				if (from?.warning) warnings.push(from.warning)
+				writeFileSync(join(contextDir, 'commits.txt'), await moduleGit(moduleDir, ['log', '--no-merges', '--format=%h %s%n%b', from ? `${from.commit}..HEAD` : 'HEAD'], options))
+				if (from && review.scope !== 'module') {
+					data.changed = await changedFiles(moduleDir, from.commit, 'HEAD')
+					// Generated or packed files would drown the rest. They're named, so nobody takes them for unchanged.
+					const leftOut = data.changed.filter((f) => f === 'yarn.lock' || /^\.yarn\/(cache|releases)\//.test(f))
+					const code = leftOut.filter((f) => f !== 'yarn.lock')
+					if (code.length > 0)
+						warnings.push(`This release changes ${code.slice(0, 5).join(', ')}${code.length > 5 ? ` and ${code.length - 5} more` : ''}. No check reads these files, so look at them yourself.`)
+					const diff = await moduleGit(
+						moduleDir,
+						['diff', '--no-ext-diff', '--no-textconv', `${from.commit}..HEAD`, '--', '.', ':(exclude)yarn.lock', ':(exclude).yarn/cache', ':(exclude).yarn/releases'],
+						options,
+					)
+					writeFileSync(join(contextDir, 'changes.diff'), `${leftOut.length > 0 ? `Changed but not shown here: ${leftOut.join(', ')}\n\n` : ''}${diff}`)
+				}
+				const earlier = this.previousReview(
+					review,
+					versions.filter((v) => v.status === 'APPROVED'),
+				)
+				if (earlier) {
+					data.previousReview = earlier.path
+					writeFileSync(join(contextDir, 'previous-review.md'), earlier.text)
+				}
+				writeFileSafely(this.dataFile(id), JSON.stringify(data))
+				const groups = loadGroups(paths.rules)
+				store.update(id, (r) => {
+					r.previousTag = previousTag
+					r.newModule = previousTag === null
+					r.facts = { ...facts, template: r.facts?.template, yarnrcTemplate: r.facts?.yarnrcTemplate }
+					r.warnings = warnings
+					if (current.status !== 'PENDING') r.warnings.push(`The portal shows ${tag} as ${current.status.toLowerCase()}, not as waiting for review.`)
+					if (earlier) r.followUp ??= { file: earlier.path.split('/')[1]!, tag: earlier.tag, date: earlier.at.slice(0, 10), verdict: '❌ Changes Required', findings: [] }
+					const plan: [string, string][] = [
+						['module', 'Get the module'],
+						['template', 'Compare with the template'],
+						['build', 'Build, lint and test'],
+						...groups.map((g): [string, string] => [`pass:${g.id}`, g.title]),
+						...(earlier ? [['follow-up', `Check the findings of ${earlier.tag}`] as [string, string]] : []),
+						['merge', 'Merge findings about the same problem'],
+						['verify', 'Second opinion on blocking findings'],
+					]
+					r.steps = plan.map(([stepId, label]) => r.steps.find((s) => s.id === stepId) ?? { id: stepId, label, status: 'waiting' })
+				})
+				return `${facts.language}, API ${facts.apiLevel}${data.changed ? `, ${data.changed.length} changed files since ${previousTag}` : ''}`
+			},
+			true,
+		)
 
 		const data = readJson<RunData>(this.dataFile(id))!
 		const rulesNow = () => {
@@ -265,7 +281,8 @@ export class Runner {
 				throw new Error(`Your copy of the template is out of date, so the comparison would be wrong. Update the templates and resume. ${t.freshnessMessage}`)
 			}
 			const hits = await refineHits(t.hits, data.moduleDir, t.templateDir, rulesNow())
-			if (r.facts!.apiAmbiguous) hits.push({ check: 'API-AMBIGUOUS', severity: 'medium', file: 'package.json', message: 'No lockfile entry says which version of `@companion-module/base` is installed.' })
+			if (r.facts!.apiAmbiguous)
+				hits.push({ check: 'API-AMBIGUOUS', severity: 'medium', file: 'package.json', message: 'No lockfile entry says which version of `@companion-module/base` is installed.' })
 			return this.addHits('template', hits, rulesNow(), (x) => {
 				x.facts = { ...x.facts!, template: t.template, yarnrcTemplate: t.yarnrcTemplate }
 				x.warnings = [...new Set([...x.warnings, ...t.warnings])]
@@ -291,7 +308,19 @@ export class Runner {
 		const context = (): ModuleContext => {
 			const r = store.need(id)
 			const dismissed = [...loadSettings(paths.rules).dismissed, ...loadSettings(paths.rules, r.module).dismissed]
-			return { module: r.module, tag: r.tag, previousTag: r.previousTag, newModule: r.newModule, scope: r.scope, facts: r.facts!, moduleDir: data.moduleDir, baseDir, contextDir, rulesDir: paths.rules, dismissed }
+			return {
+				module: r.module,
+				tag: r.tag,
+				previousTag: r.previousTag,
+				newModule: r.newModule,
+				scope: r.scope,
+				facts: r.facts!,
+				moduleDir: data.moduleDir,
+				baseDir,
+				contextDir,
+				rulesDir: paths.rules,
+				dismissed,
+			}
 		}
 		const ask = <T>(prompt: string, schema: object, name: string, activity: (text: string) => void, model = settings.model) => {
 			writeFileSync(join(contextDir, '..', `prompt-${name}.md`), prompt)
@@ -320,7 +349,13 @@ export class Runner {
 				const rules = all.filter((x) => x.group === group.id)
 				if (rules.length === 0) return 'No rules for this module'
 				const ctx = context()
-				const prompt = passPrompt(group, rules, all.filter((x) => x.group !== group.id), data.hints, ctx)
+				const prompt = passPrompt(
+					group,
+					rules,
+					all.filter((x) => x.group !== group.id),
+					data.hints,
+					ctx,
+				)
 				const answer = await this.twice(() => ask<PassAnswer>(prompt, PASS_SCHEMA, group.id, activity), signal)
 				const result = readPassAnswer(answer, group, rules, ctx, data.changed)
 				await this.addEvidence(id, data.moduleDir, result.findings)
@@ -359,14 +394,22 @@ export class Runner {
 			const answer = await this.twice(() => ask<MergeAnswer>(mergePrompt(found, rulesNow()), MERGE_SCHEMA, 'merge', activity, settings.verifyModel || settings.model), signal)
 			const before = store.need(id)
 			const trial = structuredClone(before)
-			const changed = applyMerge(trial, found.map((f) => f.uid), answer)
+			const changed = applyMerge(
+				trial,
+				found.map((f) => f.uid),
+				answer,
+			)
 			const kept = trial.findings.filter((f) => changed.includes(f.uid))
 			await this.addEvidence(id, data.moduleDir, kept)
 			const merged = trial.findings.filter((f) => f.droppedBy === 'merge').length
 			return {
 				message: merged === 0 ? 'No doubles' : `${merged} of ${found.length} said the same as another`,
 				save: (r) => {
-					applyMerge(r, found.map((f) => f.uid), answer)
+					applyMerge(
+						r,
+						found.map((f) => f.uid),
+						answer,
+					)
 					for (const f of r.findings) f.evidence = kept.find((k) => k.uid === f.uid)?.evidence ?? f.evidence
 					for (const p of r.followUp?.findings ?? []) {
 						p.findingUid = r.findings.find((f) => f.uid === p.findingUid)?.mergedInto ?? p.findingUid
@@ -382,32 +425,32 @@ export class Runner {
 			let total = 0
 			let done = 0
 			const check = async (f: Finding) => {
-					const rule = rules.find((r) => r.id === f.ruleId)
-					const answer = await this.twice(() => ask<VerifyAnswer>(verifyPrompt(f, rule, ctx), VERIFY_SCHEMA, `verify-${f.uid.slice(0, 8)}`, () => {}, settings.verifyModel || settings.model), signal)
-					const next = structuredClone(f)
-					applyVerdict(next, answer, rule)
-					next.evidence = []
-					await this.addEvidence(id, data.moduleDir, [next])
-					store.update(id, (r) => {
-						const current = r.findings.find((x) => x.uid === f.uid)
-						// The reviewer may have changed or dropped it meanwhile. Their decision wins.
-						if (!current || current.status !== 'open' || current.verification !== 'pending') return
-						if (current.original) Object.assign(current, { verification: next.verification, verificationReason: next.verificationReason })
-						else Object.assign(current, next)
-						// What was merged into a refuted finding may still be right. It comes back and gets its own check.
-						if (next.verification === 'refuted') {
-							for (const x of r.findings.filter((y) => y.mergedInto === f.uid && y.droppedBy === 'merge')) {
-								restoreFinding(r, x.uid)
-								x.verification = severityInfo(x.severity).blocking ? 'pending' : 'not-needed'
-							}
+				const rule = rules.find((r) => r.id === f.ruleId)
+				const answer = await this.twice(() => ask<VerifyAnswer>(verifyPrompt(f, rule, ctx), VERIFY_SCHEMA, `verify-${f.uid.slice(0, 8)}`, () => {}, settings.verifyModel || settings.model), signal)
+				const next = structuredClone(f)
+				applyVerdict(next, answer, rule)
+				next.evidence = []
+				await this.addEvidence(id, data.moduleDir, [next])
+				store.update(id, (r) => {
+					const current = r.findings.find((x) => x.uid === f.uid)
+					// The reviewer may have changed or dropped it meanwhile. Their decision wins.
+					if (!current || current.status !== 'open' || current.verification !== 'pending') return
+					if (current.original) Object.assign(current, { verification: next.verification, verificationReason: next.verificationReason })
+					else Object.assign(current, next)
+					// What was merged into a refuted finding may still be right. It comes back and gets its own check.
+					if (next.verification === 'refuted') {
+						for (const x of r.findings.filter((y) => y.mergedInto === f.uid && y.droppedBy === 'merge')) {
+							restoreFinding(r, x.uid)
+							x.verification = severityInfo(x.severity).blocking ? 'pending' : 'not-needed'
 						}
-						if (answer.assumptions.length === 0) return
-						// The second check looked at the same question with fresh eyes, so its assumptions replace the first ones.
-						for (const a of r.assumptions) a.findings = a.findings.filter((uid) => uid !== f.uid)
-						r.assumptions = r.assumptions.filter((a) => a.findings.length > 0)
-						for (const a of answer.assumptions) r.assumptions.push({ uid: randomUUID(), text: a.text, basedOn: a.basedOn, findings: [f.uid] })
-					})
-					activity(`${++done} of ${total} checked`)
+					}
+					if (answer.assumptions.length === 0) return
+					// The second check looked at the same question with fresh eyes, so its assumptions replace the first ones.
+					for (const a of r.assumptions) a.findings = a.findings.filter((uid) => uid !== f.uid)
+					r.assumptions = r.assumptions.filter((a) => a.findings.length > 0)
+					for (const a of answer.assumptions) r.assumptions.push({ uid: randomUUID(), text: a.text, basedOn: a.basedOn, findings: [f.uid] })
+				})
+				activity(`${++done} of ${total} checked`)
 			}
 			// More than one round only when a refuted finding brings back others.
 			for (let list = pending(); list.length > 0; list = pending()) {
@@ -500,10 +543,12 @@ export class Runner {
 
 	/** The commit this app reviewed for a version. */
 	private reviewedCommit(module: string, tag: string): string | undefined {
-		return this.o.store
-			.all()
-			.filter((r) => r.module === module && sameTag(r.tag, tag) && r.facts?.reviewCommit)
-			.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.facts?.reviewCommit ?? undefined
+		return (
+			this.o.store
+				.all()
+				.filter((r) => r.module === module && sameTag(r.tag, tag) && r.facts?.reviewCommit)
+				.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.facts?.reviewCommit ?? undefined
+		)
 	}
 
 	/** Where a published tag pointed when the app first used it. Never changed afterwards. */

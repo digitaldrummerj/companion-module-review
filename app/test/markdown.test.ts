@@ -72,7 +72,15 @@ test('without blocking findings the review is approved, and assumptions go when 
 
 test('ids follow the order within a severity', () => {
 	const ids = findingIds([finding({ title: 'a' }), finding({ title: 'b', severity: 'critical' }), finding({ title: 'c' }), finding({ title: 'd', severity: 'next' })])
-	assert.deepEqual([...ids], [['b', 'C1'], ['a', 'H1'], ['c', 'H2'], ['d', 'NR1']])
+	assert.deepEqual(
+		[...ids],
+		[
+			['b', 'C1'],
+			['a', 'H1'],
+			['c', 'H2'],
+			['d', 'NR1'],
+		],
+	)
 })
 
 test('anchors match GitHub', () => {
@@ -106,7 +114,9 @@ test('recent reviews can be opened, and dropping a finding renumbers the links t
 })
 
 test('the parts of an older finding', () => {
-	const p = splitBody('- **Source:** 🤖 validate-template (CONFIG-DIFF)\n- **File:** [`src/a.ts:1-2`](x)\n\n**What goes wrong:** A breaks.\n\nMore.\n\n**Why it happens:** Because.\n\n**Fix:** do it\n\n```ts\nx\n```')
+	const p = splitBody(
+		'- **Source:** 🤖 validate-template (CONFIG-DIFF)\n- **File:** [`src/a.ts:1-2`](x)\n\n**What goes wrong:** A breaks.\n\nMore.\n\n**Why it happens:** Because.\n\n**Fix:** do it\n\n```ts\nx\n```',
+	)
 	assert.equal(p.whatGoesWrong, 'A breaks.\n\nMore.')
 	assert.equal(p.whyItHappens, 'Because.')
 	assert.match(p.howToFix, /^do it\n\n```ts\nx\n```$/)

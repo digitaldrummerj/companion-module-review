@@ -54,9 +54,7 @@ export function run(command: string, args: string[], options: CommandOptions = {
 		}
 		const onAbort = () => kill(new StoppedError())
 		options.signal?.addEventListener('abort', onAbort, { once: true })
-		const timer = options.timeoutMs
-			? setTimeout(() => kill(new CommandError(`${command} took longer than ${Math.round(options.timeoutMs! / 60_000)} minutes`)), options.timeoutMs)
-			: undefined
+		const timer = options.timeoutMs ? setTimeout(() => kill(new CommandError(`${command} took longer than ${Math.round(options.timeoutMs! / 60_000)} minutes`)), options.timeoutMs) : undefined
 		child.stdout.setEncoding('utf8').on('data', (d: string) => {
 			stdout += d
 			output += d

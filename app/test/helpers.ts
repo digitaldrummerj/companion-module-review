@@ -13,7 +13,10 @@ export const templates = process.env.COMPANION_TEMPLATES_DIR ?? join(repoRoot, '
 export const canRunChecks = onPath('pwsh') && existsSync(join(templates, 'companion-module-template-ts', 'package.json'))
 
 export const sh = (cwd: string, ...args: string[]): string =>
-	execFileSync('git', ['-C', cwd, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+	execFileSync('git', ['-C', cwd, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], {
+		encoding: 'utf8',
+		stdio: ['ignore', 'pipe', 'pipe'],
+	})
 
 export const write = (dir: string, files: Record<string, string>): void => {
 	for (const [name, text] of Object.entries(files)) {
@@ -22,7 +25,8 @@ export const write = (dir: string, files: Record<string, string>): void => {
 	}
 }
 
-const TRACKER = '# Module Review Tracker\n\n| Feedback Submitted | Module | Version | Review Date | Review File |\n|:-----------------:|--------|---------|-------------|-------------|\n| ✅ | other-module | v1.0.0 | 2026-11-01 | [review](other-module/x.md) |\n'
+const TRACKER =
+	'# Module Review Tracker\n\n| Feedback Submitted | Module | Version | Review Date | Review File |\n|:-----------------:|--------|---------|-------------|-------------|\n| ✅ | other-module | v1.0.0 | 2026-11-01 | [review](other-module/x.md) |\n'
 
 /** A workspace of its own, so a test can never touch the real reviews. */
 export function tempWorkspace(): { paths: Paths; dir: string; remove: () => void } {

@@ -59,7 +59,8 @@ export function VersionPage({ thread, group, workspace }: { thread: Thread; grou
 					Start review
 				</button>
 				<p className="panel-hint">
-					Claude reads the module with your own plan. {workspace?.settings.runBuild ? 'The module is also installed and built here, which runs its code on your computer.' : 'Building is turned off in the settings.'}
+					Claude reads the module with your own plan.{' '}
+					{workspace?.settings.runBuild ? 'The module is also installed and built here, which runs its code on your computer.' : 'Building is turned off in the settings.'}
 				</p>
 			</form>
 			{(earlier.length > 0 || thread.files.length > 0) && (

@@ -38,7 +38,7 @@ function aboutTheModule(ctx: ModuleContext): string {
 		`- Source files: ${f.srcFiles.join(', ')}`,
 		f.template && `- Template for this API version: ${f.template.dir}`,
 		'- Your working folder is the module at exactly this version.',
-ctx.baseDir ? `- The base package with its typings, in this version: ${ctx.baseDir}. Other packages aren't installed.` : "- You can't look at the base package. Use what the rules say about it.",
+		ctx.baseDir ? `- The base package with its typings, in this version: ${ctx.baseDir}. Other packages aren't installed.` : "- You can't look at the base package. Use what the rules say about it.",
 	]
 		.filter(Boolean)
 		.join('\n')
@@ -217,8 +217,9 @@ export function readPassAnswer(answer: PassAnswer, group: RuleGroup, rules: Effe
 		}
 		if (severityInfo(finding.severity).blocking) finding.verification = 'pending'
 		const outside = changed && ctx.scope === 'tag' && rule.covers === 'changed' && finding.locations.length > 0 && !finding.locations.some((l) => changed.includes(l.file))
-		if (outside) drop(finding, 'engine', "None of these files changed in this release, and this review only looks at changes.")
-		else if (ctx.scope === 'tag' && raw.classification === 'pre-existing' && rule.covers === 'changed') drop(finding, 'engine', 'It was there before this release, and this review only looks at changes.')
+		if (outside) drop(finding, 'engine', 'None of these files changed in this release, and this review only looks at changes.')
+		else if (ctx.scope === 'tag' && raw.classification === 'pre-existing' && rule.covers === 'changed')
+			drop(finding, 'engine', 'It was there before this release, and this review only looks at changes.')
 		findings.push(finding)
 		if (finding.status === 'open') {
 			for (const a of raw.assumptions) assumptions.push({ uid: randomUUID(), text: oneLine(a.text), basedOn: oneLine(a.basedOn), findings: [finding.uid] })
@@ -379,7 +380,8 @@ What goes wrong: ${finding.whatGoesWrong}
 Why it happens: ${finding.whyItHappens}
 
 To confirm: ${finding.confirmBy}`,
-		rule && `# The rule it breaks\n\n${describeRule(rule, [])}\n\n${rule.severity === 'varies' ? '' : `The reviewers decided that this rule is ${rule.severity}, even when users notice nothing. Only suggest another severity if the rule's guidance names one for this case.`}`,
+		rule &&
+			`# The rule it breaks\n\n${describeRule(rule, [])}\n\n${rule.severity === 'varies' ? '' : `The reviewers decided that this rule is ${rule.severity}, even when users notice nothing. Only suggest another severity if the rule's guidance names one for this case.`}`,
 		`# Never report\n\n${shared(ctx, 'never-report')}`,
 		`# How Companion behaves\n\n${shared(ctx, 'companion-facts')}`,
 		`# Severities\n\n${SEVERITY_GUIDE}`,

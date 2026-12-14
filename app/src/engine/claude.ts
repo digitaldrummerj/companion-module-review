@@ -86,7 +86,14 @@ export async function askClaude<T>(request: ClaudeRequest): Promise<T> {
 		if (event.type === 'assistant') {
 			for (const c of event.message?.content ?? []) {
 				if (c.type !== 'tool_use' || !c.name || !c.input) continue
-				const what = c.name === 'Read' ? `Reading ${short(c.input.file_path, request)}` : c.name === 'Grep' ? `Searching for ${c.input.pattern}` : c.name === 'Glob' ? `Looking for ${c.input.pattern}` : 'Writing down the result'
+				const what =
+					c.name === 'Read'
+						? `Reading ${short(c.input.file_path, request)}`
+						: c.name === 'Grep'
+							? `Searching for ${c.input.pattern}`
+							: c.name === 'Glob'
+								? `Looking for ${c.input.pattern}`
+								: 'Writing down the result'
 				request.onActivity?.(what)
 			}
 		} else if (event.type === 'rate_limit_event' && event.rate_limit_info) {

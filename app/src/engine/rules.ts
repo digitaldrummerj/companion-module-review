@@ -2,18 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { isSeverity } from '../shared/types.ts'
-import type {
-	CheckKind,
-	Dismissal,
-	EffectiveRule,
-	ModuleFacts,
-	Rule,
-	RuleApplies,
-	RuleSections,
-	RuleSetting,
-	RuleSettingsFile,
-	RuleSource,
-} from '../shared/types.ts'
+import type { CheckKind, Dismissal, EffectiveRule, ModuleFacts, Rule, RuleApplies, RuleSections, RuleSetting, RuleSettingsFile, RuleSource } from '../shared/types.ts'
 import { inRange } from '../shared/versions.ts'
 
 const SECTION_NAMES: Record<string, keyof RuleSections> = {
@@ -24,18 +13,7 @@ const SECTION_NAMES: Record<string, keyof RuleSections> = {
 	'how to check': 'howToCheck',
 	'how to fix': 'howToFix',
 }
-const KEYS = new Set([
-	'title',
-	'severity',
-	'check',
-	'group',
-	'applies',
-	'covers',
-	'from',
-	'headline',
-	'combine',
-	'off-by-default',
-])
+const KEYS = new Set(['title', 'severity', 'check', 'group', 'applies', 'covers', 'from', 'headline', 'combine', 'off-by-default'])
 const APPLIES_KEYS = new Set(['api', 'language', 'release', 'version', 'protocols'])
 
 export class RuleError extends Error {}
@@ -159,8 +137,7 @@ export function loadGroups(rulesDir: string): RuleGroup[] {
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 
-export const settingsPath = (rulesDir: string, module?: string | null): string =>
-	module ? join(rulesDir, 'modules', `${module}.yml`) : join(rulesDir, 'settings.yml')
+export const settingsPath = (rulesDir: string, module?: string | null): string => (module ? join(rulesDir, 'modules', `${module}.yml`) : join(rulesDir, 'settings.yml'))
 
 export function parseSettings(text: string, file: string): RuleSettingsFile {
 	const raw = (parseYaml(text) ?? {}) as { rules?: Record<string, RuleSetting> | null; dismissed?: Dismissal[] | null }
@@ -209,12 +186,7 @@ export function whyNotApplicable(applies: RuleApplies, target: RuleTarget): stri
 }
 
 /** Defaults, then settings.yml, then the module's own file. The last one that says something wins. */
-export function resolveRules(
-	rules: Rule[],
-	everywhere: RuleSettingsFile,
-	forModule: RuleSettingsFile,
-	target?: RuleTarget,
-): EffectiveRule[] {
+export function resolveRules(rules: Rule[], everywhere: RuleSettingsFile, forModule: RuleSettingsFile, target?: RuleTarget): EffectiveRule[] {
 	return rules.map((rule): EffectiveRule => {
 		const a = everywhere.rules[rule.id]
 		const b = forModule.rules[rule.id]
@@ -254,8 +226,5 @@ export function matchesGlob(file: string, glob: string): boolean {
 /** The rule that reports a script result. File-specific sources win over general ones. */
 export function ruleForCheck<T extends Rule>(rules: T[], check: string, file: string): T | undefined {
 	const candidates = rules.filter((r) => r.from.some((f) => f.check === check))
-	return (
-		candidates.find((r) => r.from.some((f) => f.check === check && f.files?.some((g) => matchesGlob(file, g)))) ??
-		candidates.find((r) => r.from.some((f) => f.check === check && !f.files))
-	)
+	return candidates.find((r) => r.from.some((f) => f.check === check && f.files?.some((g) => matchesGlob(file, g)))) ?? candidates.find((r) => r.from.some((f) => f.check === check && !f.files))
 }

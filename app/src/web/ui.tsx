@@ -70,9 +70,7 @@ export const STATES: Record<ThreadState, { label: string; hint: string }> = {
 
 export const StateKey = ({ state }: { state: ThreadState }) => <span className={`key state-${state}`} aria-hidden="true" />
 
-export const FindingKey = ({ severity, id }: { severity: Severity; id?: string }) => (
-	<span className={`key finding-key sev-${severity}`}>{id ?? (severity === 'note' ? 'Note' : '–')}</span>
-)
+export const FindingKey = ({ severity, id }: { severity: Severity; id?: string }) => <span className={`key finding-key sev-${severity}`}>{id ?? (severity === 'note' ? 'Note' : '–')}</span>
 
 // ── Controls ─────────────────────────────────────────────────────────────────
 

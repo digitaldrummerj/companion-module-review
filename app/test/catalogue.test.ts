@@ -31,7 +31,10 @@ test('every result of the check scripts has a rule', () => {
 	const known = new Set(rules.flatMap((r) => r.from.map((f) => f.check)))
 	// About the reviewer's own setup, or accepted differences: never part of a review.
 	const ignored = ['TEMPLATE-STALE', 'TEMPLATE-UNVERIFIED', 'TEMPLATE-COVERAGE', 'TSCONFIG-DEV-SCOPE', 'ESLINT-TEST-SCOPE', 'ESLINT-EXTENDS']
-	assert.deepEqual([...reported].filter((id) => !known.has(id) && !ignored.includes(id)), [])
+	assert.deepEqual(
+		[...reported].filter((id) => !known.has(id) && !ignored.includes(id)),
+		[],
+	)
 })
 
 test('settings files name rules that exist', () => {

@@ -116,7 +116,14 @@ export function ReviewPage({ id }: { id: string }) {
 		document.title = review ? `${review.module} ${review.tag}` : 'Review desk'
 	}, [review])
 
-	if (!review) return error ? <main className="page"><Banner kind="bad">{error}</Banner></main> : <main className="page" aria-busy="true" />
+	if (!review)
+		return error ? (
+			<main className="page">
+				<Banner kind="bad">{error}</Banner>
+			</main>
+		) : (
+			<main className="page" aria-busy="true" />
+		)
 
 	const busy = review.runStatus === 'running' || review.runStatus === 'queued'
 	const ready = review.runStatus === 'finished' || review.runStatus === 'imported'
@@ -165,7 +172,11 @@ export function ReviewPage({ id }: { id: string }) {
 						<Banner kind="bad">
 							<b>The review stopped.</b> Finished steps are kept.
 							<br />
-							{review.runError?.split('\n').map((l) => <span key={l} className="line">{l}</span>)}
+							{review.runError?.split('\n').map((l) => (
+								<span key={l} className="line">
+									{l}
+								</span>
+							))}
 						</Banner>
 					)}
 					{review.runStatus === 'stopped' && <Banner kind="info">{review.runError ?? 'You stopped this review.'} Finished steps are kept; Resume goes on from there.</Banner>}
@@ -321,7 +332,11 @@ export function FilePage({ module, name, state }: { module: string; name: string
 					{state === 'left-queue' ? "This version is no longer waiting in the portal, but the tracker doesn't say that your review was sent." : 'This review was written before, and not sent yet.'}
 					<span className="banner-actions">
 						{data.problems.length === 0 && (
-							<button type="button" disabled={action.busy} onClick={() => action.run(async () => go(link('review', (await api.post(`/api/files/${encodeURIComponent(module)}/${encodeURIComponent(name)}/open`)).id).slice(1)))}>
+							<button
+								type="button"
+								disabled={action.busy}
+								onClick={() => action.run(async () => go(link('review', (await api.post(`/api/files/${encodeURIComponent(module)}/${encodeURIComponent(name)}/open`)).id).slice(1)))}
+							>
 								Edit here
 							</button>
 						)}

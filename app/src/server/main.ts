@@ -32,7 +32,9 @@ const app = new App(join(dirname(dirname(import.meta.dirname)), 'dist', 'web'), 
 const openPage = () => {
 	if (values['no-open']) return
 	const [command, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url.replace(/&/g, '^&')]] : ['xdg-open', [url]]
-	spawn(command as string, args as string[], { stdio: 'ignore', detached: true }).on('error', () => {}).unref()
+	spawn(command as string, args as string[], { stdio: 'ignore', detached: true })
+		.on('error', () => {})
+		.unref()
 }
 
 // Take the port before touching any saved review: a second copy of the app must not change them.

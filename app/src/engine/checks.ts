@@ -58,7 +58,10 @@ export async function checkTemplate(scripts: string, moduleDir: string, tag: str
 		hits: raw.filter((h) => !ABOUT_THE_WORKSPACE.has(h.check) && !ACCEPTED.has(h.check) && h.check !== 'TEMPLATE-COVERAGE'),
 		templateDir: out.templateDir,
 		freshness: out.templateFreshness.status,
-		freshnessMessage: out.templateFreshness.checks.filter((c) => c.status !== 'fresh' && c.status !== 'pinned').map((c) => `${c.leaf}: ${c.message}`).join('; '),
+		freshnessMessage: out.templateFreshness.checks
+			.filter((c) => c.status !== 'fresh' && c.status !== 'pinned')
+			.map((c) => `${c.leaf}: ${c.message}`)
+			.join('; '),
 		warnings: raw.filter((h) => h.check === 'TEMPLATE-COVERAGE').map((h) => `The template has a file the validator has no rule for: ${h.file}`),
 		template: { name: rev.leaf, sha: rev.shortSha, date: rev.committedAt, pinned: rev.pinned, dir: out.templateDir },
 		yarnrcTemplate: out.yarnrcTemplate ? { name: out.yarnrcTemplate.leaf, sha: out.yarnrcTemplate.shortSha, date: out.yarnrcTemplate.committedAt } : undefined,
@@ -74,7 +77,11 @@ function readModuleFile(dir: string, file: string): string | undefined {
 	return readFileSync(path, 'utf8')
 }
 
-const entries = (text: string) => text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
+const entries = (text: string) =>
+	text
+		.split(/\r?\n/)
+		.map((l) => l.trim())
+		.filter((l) => l && !l.startsWith('#'))
 
 /**
  * .prettierignore: lines for files that aren't in the repository (build output, generated files)
@@ -152,7 +159,12 @@ export async function refineHits(hits: Hit[], moduleDir: string, templateDir: st
 
 const tail = (text: string, lines = 30) =>
 	// eslint-disable-next-line no-control-regex
-	text.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '').trim().split('\n').slice(-lines).join('\n')
+	text
+		.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '')
+		.trim()
+		.split('\n')
+		.slice(-lines)
+		.join('\n')
 
 /** Hides the reviewer's own folders in output that ends up in a public review. */
 export const withoutLocalPaths = (text: string, moduleDir: string, home = process.env.HOME ?? ''): string => {
@@ -214,7 +226,7 @@ export async function buildModule(moduleDir: string, place: BuildPlace, facts: P
 const fill = (text: string, hits: Hit[]) => {
 	const files = [...new Set(hits.map((h) => h.file).filter(Boolean))]
 	return text
-		.replaceAll('{file}', files[0] ? basename(files[0]) === files[0] ? files[0] : basename(files[0]) : 'A file')
+		.replaceAll('{file}', files[0] ? (basename(files[0]) === files[0] ? files[0] : basename(files[0])) : 'A file')
 		.replaceAll('{files}', files.join(', '))
 		.replaceAll('{count}', String(hits.length))
 }
@@ -226,7 +238,11 @@ export function findingsFromHits(hits: Hit[], rules: EffectiveRule[]): { finding
 	const off: Hit[] = []
 	const groups = new Map<string, { rule: EffectiveRule; severity: Severity; hits: Hit[] }>()
 	for (const hit of hits) {
-		const rule = ruleForCheck(rules.filter((r) => r.check === 'script'), hit.check, hit.file)
+		const rule = ruleForCheck(
+			rules.filter((r) => r.check === 'script'),
+			hit.check,
+			hit.file,
+		)
 		if (!rule) {
 			unknown.push(hit)
 			continue

@@ -20,9 +20,11 @@ export async function checkoutModule(modulesDir: string, module: string, tag: st
 		// A moved tag (a version submitted again) has to replace the old one.
 		await moduleGit(dir, ['fetch', '--tags', '--force', '--quiet', 'origin'], options)
 	}
-	const commit = (await moduleGit(dir, ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`], options).catch(() => {
-		throw new Error(`The module's repository has no tag ${tag}`)
-	})).trim()
+	const commit = (
+		await moduleGit(dir, ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`], options).catch(() => {
+			throw new Error(`The module's repository has no tag ${tag}`)
+		})
+	).trim()
 	const r = await run('git', ['-C', dir, ...SAFE_GIT, 'checkout', '--quiet', '--detach', commit], options)
 	if (r.code !== 0) throw new Error(`Couldn't switch ${dir} to ${tag}. It may have changes you made yourself. Delete the folder and resume.\n${r.stderr.trim()}`)
 	return dir

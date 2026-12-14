@@ -12,10 +12,7 @@ const rules = resolveRules(loadRules(rulesDir), none, none)
 const hit = (check: string, file: string, message = 'x', severity: Hit['severity'] = 'critical'): Hit => ({ check, file, message, severity })
 
 test('missing files become one finding, GitHub files a separate medium one', () => {
-	const { findings } = findingsFromHits(
-		[hit('FILE-MISSING', '.yarnrc.yml'), hit('FILE-MISSING', 'companion/HELP.md'), hit('FILE-MISSING', '.github/workflows/node.yaml', 'x', 'medium')],
-		rules,
-	)
+	const { findings } = findingsFromHits([hit('FILE-MISSING', '.yarnrc.yml'), hit('FILE-MISSING', 'companion/HELP.md'), hit('FILE-MISSING', '.github/workflows/node.yaml', 'x', 'medium')], rules)
 	assert.equal(findings.length, 2)
 	const files = findings.find((f) => f.ruleId === 'template/required-files')!
 	assert.equal(files.severity, 'critical')
@@ -25,10 +22,13 @@ test('missing files become one finding, GitHub files a separate medium one', () 
 
 test('the rule decides the severity unless it says varies', () => {
 	const { findings } = findingsFromHits([hit('NODE-VERSION', 'package.json', 'x', 'high'), hit('LICENSE-DIFF', 'LICENSE', 'x', 'critical')], rules)
-	assert.deepEqual(findings.map((f) => [f.ruleId, f.severity]), [
-		['template/node-version', 'high'],
-		['template/license', 'high'],
-	])
+	assert.deepEqual(
+		findings.map((f) => [f.ruleId, f.severity]),
+		[
+			['template/node-version', 'high'],
+			['template/license', 'high'],
+		],
+	)
 })
 
 test('a rule that is off reports nothing, and unknown results are not lost', () => {

@@ -171,10 +171,7 @@ export function FindingCard({ finding: f, review, onChange, onUndo }: { finding:
 										Undo all edits
 									</button>
 								)}
-								<button
-									type="button"
-									onClick={() => action.run(async () => onChange(await api.patch(path, { done: !f.done })))}
-								>
+								<button type="button" onClick={() => action.run(async () => onChange(await api.patch(path, { done: !f.done })))}>
 									{f.done ? 'Not fixed after all' : 'Tick off as fixed'}
 								</button>
 							</div>

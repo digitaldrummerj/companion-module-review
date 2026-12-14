@@ -121,7 +121,11 @@ const noteText = (f: Finding): string => {
 
 const PRIOR = { fixed: 'fixed', 'still-open': 'still open', 'no-longer-applies': 'no longer applies', 'cannot-tell': "couldn't be checked" } as const
 
-const cell = (s: string) => s.replace(/\s+/g, ' ').replace(/(?<!\\)\|/g, '\\|').trim()
+const cell = (s: string) =>
+	s
+		.replace(/\s+/g, ' ')
+		.replace(/(?<!\\)\|/g, '\\|')
+		.trim()
 
 function metaTable(review: Review): string {
 	if (review.imported) return review.imported.meta.trim()
@@ -137,7 +141,16 @@ function metaTable(review: Review): string {
 			f?.template &&
 				`\`${f.template.name}\` @ \`${f.template.sha}\` (${f.template.date}${f.template.pinned ? ', pinned' : ''})${f.yarnrcTemplate ? ` · \`.yarnrc.yml\` from \`${f.yarnrcTemplate.name}\` @ \`${f.yarnrcTemplate.sha}\` (${f.yarnrcTemplate.date})` : ''}`,
 		],
-		['Scope', review.scope === 'tag' ? (review.previousTag ? `Changes since ${review.previousTag}` : 'Whole module (first release)') : review.scope === 'module' ? 'Whole module; new and older problems are not told apart' : 'Whole module'],
+		[
+			'Scope',
+			review.scope === 'tag'
+				? review.previousTag
+					? `Changes since ${review.previousTag}`
+					: 'Whole module (first release)'
+				: review.scope === 'module'
+					? 'Whole module; new and older problems are not told apart'
+					: 'Whole module',
+		],
 		['Commit', f?.reviewCommit && (repo ? `[\`${f.reviewCommit.slice(0, 7)}\`](${repo}/tree/${f.reviewCommit})` : `\`${f.reviewCommit.slice(0, 7)}\``)],
 		['Follow-up to', review.followUp && `[${review.followUp.tag} review](${review.followUp.file}) (${review.followUp.date}, ${review.followUp.verdict})`],
 		['Review date', review.createdAt.slice(0, 10)],
@@ -191,7 +204,10 @@ export function renderReview(review: Review): string {
 		endNotes.length > 0 && `## 📝 Additional Notes\n\n${endNotes.join('\n')}`,
 		assumptions.length > 0 &&
 			`## ❓ Assumptions to Confirm\n\n| # | Assumption | Based on | Affects |\n| --- | --- | --- | --- |\n${assumptions
-				.map((a, i) => `| A${i + 1} | ${cell(a.text)} | ${cell(a.basedOn)} | ${a.findings.map((uid) => `[${ids.get(uid)}](#${anchor(`${ids.get(uid)}: ${review.findings.find((f) => f.uid === uid)!.title}`)})`).join(', ')} |`)
+				.map(
+					(a, i) =>
+						`| A${i + 1} | ${cell(a.text)} | ${cell(a.basedOn)} | ${a.findings.map((uid) => `[${ids.get(uid)}](#${anchor(`${ids.get(uid)}: ${review.findings.find((f) => f.uid === uid)!.title}`)})`).join(', ')} |`,
+				)
 				.join('\n')}`,
 	]
 	return fixLint(`${resolveLinks(parts.filter(Boolean).join('\n\n'), review, ids).replace(/[ \t]+$/gm, '')}\n`)
@@ -227,7 +243,12 @@ function split(text: string, level: string): { before: string; sections: Section
 		if (!marks && line.startsWith(`${level} `)) sections.push({ heading: line.slice(level.length + 1).trim(), lines: [] })
 		else (sections.at(-1)?.lines ?? before).push(line)
 	}
-	const clean = (lines: string[]) => lines.filter((l) => !/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l)).join('\n').replace(BLANK, '\n\n').trim()
+	const clean = (lines: string[]) =>
+		lines
+			.filter((l) => !/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l))
+			.join('\n')
+			.replace(BLANK, '\n\n')
+			.trim()
 	return { before: clean(before), sections: sections.map((s) => ({ heading: s.heading, text: clean(s.lines) })) }
 }
 
@@ -244,8 +265,7 @@ export interface ParsedReview {
 	problems: string[]
 }
 
-const sectionSeverity = (heading: string): Severity | undefined =>
-	SEVERITIES.find((s) => s.prefix && heading.replace(/️/g, '').startsWith(s.heading.split(' ')[0]!))?.id
+const sectionSeverity = (heading: string): Severity | undefined => SEVERITIES.find((s) => s.prefix && heading.replace(/️/g, '').startsWith(s.heading.split(' ')[0]!))?.id
 
 export function parseReview(markdown: string): ParsedReview {
 	const { before, sections } = split(markdown, '##')
@@ -332,7 +352,9 @@ const blank = (): Finding => ({
 /** The labelled parts of an older finding, for carrying it over into a follow-up review. */
 export function splitBody(body: string): { whatGoesWrong: string; whyItHappens: string; howToFix: string; scripted: boolean; files: string[] } {
 	const part = (label: string) =>
-		new RegExp(`^\\*\\*${label}[^*\\n]*\\*\\*:?[ \\t]*([\\s\\S]*?)(?=^\\*\\*(?:What goes wrong|Why it happens|Evidence|Confirm by|Fix|Maintainer response)|$(?![\\s\\S]))`, 'm').exec(body)?.[1]?.trim() ?? ''
+		new RegExp(`^\\*\\*${label}[^*\\n]*\\*\\*:?[ \\t]*([\\s\\S]*?)(?=^\\*\\*(?:What goes wrong|Why it happens|Evidence|Confirm by|Fix|Maintainer response)|$(?![\\s\\S]))`, 'm')
+			.exec(body)?.[1]
+			?.trim() ?? ''
 	return {
 		whatGoesWrong: part('What goes wrong') || body.replace(/^- \*\*.*$/gm, '').trim(),
 		whyItHappens: part('Why it happens'),

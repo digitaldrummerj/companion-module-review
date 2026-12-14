@@ -66,11 +66,20 @@ export function Sidebar({ groups, workspace, current }: { groups: ModuleGroup[] 
 					<span className="sr">Find a module</span>
 					<input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a module" />
 				</label>
-				<button type="button" onClick={() => refresh.run(() => api.post('/api/queue/refresh'))} disabled={refresh.busy} title={workspace?.queueFetchedAt ? `Read ${ago(workspace.queueFetchedAt)} ago` : 'Not read yet'}>
+				<button
+					type="button"
+					onClick={() => refresh.run(() => api.post('/api/queue/refresh'))}
+					disabled={refresh.busy}
+					title={workspace?.queueFetchedAt ? `Read ${ago(workspace.queueFetchedAt)} ago` : 'Not read yet'}
+				>
 					{refresh.busy ? 'Reading…' : 'Refresh'}
 				</button>
 			</div>
-			{!connected && <p className="side-problem">The app isn't running. Start it with <code>npm start</code>. Your edits are kept.</p>}
+			{!connected && (
+				<p className="side-problem">
+					The app isn't running. Start it with <code>npm start</code>. Your edits are kept.
+				</p>
+			)}
 			{(workspace?.queueError ?? refresh.error) && <p className="side-problem">The queue couldn't be read: {workspace?.queueError ?? refresh.error}</p>}
 
 			<div className="thread-list">

@@ -16,12 +16,19 @@ export interface TrackerRow {
 const rowPattern = /^\|(?!\s*:?-{2,})(.*)\|\s*$/
 
 function parseRow(line: string): TrackerRow | undefined {
-	const cells = rowPattern.exec(line.trim())?.[1]?.split('|').map((c) => c.trim())
+	const cells = rowPattern
+		.exec(line.trim())?.[1]
+		?.split('|')
+		.map((c) => c.trim())
 	if (!cells || cells.length < 4 || cells[0] === 'Feedback Submitted') return undefined
 	return { sent: cells[0]!.includes('✅'), module: cells[1]!, tag: cells[2]!, date: cells[3]!, file: /\]\(([^)]+)\)/.exec(cells[4] ?? '')?.[1] ?? null }
 }
 
-export const parseTracker = (text: string): TrackerRow[] => text.split(/\r?\n/).map(parseRow).filter((r): r is TrackerRow => !!r)
+export const parseTracker = (text: string): TrackerRow[] =>
+	text
+		.split(/\r?\n/)
+		.map(parseRow)
+		.filter((r): r is TrackerRow => !!r)
 export const readTracker = (file: string): TrackerRow[] => (existsSync(file) ? parseTracker(readFileSync(file, 'utf8')) : [])
 
 const formatRow = (r: TrackerRow) => `| ${r.sent ? '✅' : '⬜'} | ${r.module} | ${r.tag} | ${r.date} | [review](${r.file}) |`
@@ -36,7 +43,11 @@ export function withRow(text: string, row: TrackerRow & { file: string }): strin
 }
 
 export const withoutRow = (text: string, file: string): string =>
-	`${text.replace(/\s+$/, '').split('\n').filter((l) => parseRow(l)?.file !== file).join('\n')}\n`
+	`${text
+		.replace(/\s+$/, '')
+		.split('\n')
+		.filter((l) => parseRow(l)?.file !== file)
+		.join('\n')}\n`
 
 export function changeTracker(file: string, change: (text: string) => string): void {
 	const before = readFileSync(file, 'utf8')
@@ -71,8 +82,7 @@ export function listReviewFiles(reviewsDir: string): ReviewFile[] {
 		.sort((a, b) => b.at.localeCompare(a.at))
 }
 
-export const fileNameFor = (module: string, tag: string, at: string): string =>
-	`review-${module}-${tag}-${at.slice(0, 10).replaceAll('-', '')}-${at.slice(11, 19).replaceAll(':', '')}.md`
+export const fileNameFor = (module: string, tag: string, at: string): string => `review-${module}-${tag}-${at.slice(0, 10).replaceAll('-', '')}-${at.slice(11, 19).replaceAll(':', '')}.md`
 
 export const versionKey = (module: string, tag: string): string => `${module}@${normalizeTag(tag)}`
 export { sameTag }

@@ -57,7 +57,13 @@ export function buildGroups({ queue, tracker, files, reviews, verdictOf }: Threa
 		// A review with a file of its own counts by that file's row, older rows belong to earlier reviews.
 		const row = review ? v.rows.find((r) => r.file === `${review.module}/${review.fileName}`) : v.rows.findLast((r) => !newest || r.file === newest.path || !r.file)
 		const reviewedAt = review?.createdAt ?? newest?.at ?? (v.rows.at(-1) ? `${v.rows.at(-1)!.date}T23:59:59.000Z` : null)
-		const sent = review ? !!row?.sent || !!review.delivery?.pushedAt || !!review.delivery?.settledByHand : row ? row.sent : v.rows.length > 0 ? v.rows.some((r) => r.sent) : newest !== undefined && v.submittedAt === null
+		const sent = review
+			? !!row?.sent || !!review.delivery?.pushedAt || !!review.delivery?.settledByHand
+			: row
+				? row.sent
+				: v.rows.length > 0
+					? v.rows.some((r) => r.sent)
+					: newest !== undefined && v.submittedAt === null
 		const done = review && (review.runStatus === 'finished' || review.runStatus === 'imported')
 		return {
 			module: v.module,
@@ -83,13 +89,21 @@ export function buildGroups({ queue, tracker, files, reviews, verdictOf }: Threa
 	for (const g of groups.values()) {
 		const when = (t: Thread) => t.submittedAt ?? t.reviewedAt ?? ''
 		g.threads.sort((a, b) => when(b).localeCompare(when(a)))
-		g.waitingSince = g.threads.filter((t) => t.state !== 'settled').map(when).sort()[0] ?? null
+		g.waitingSince =
+			g.threads
+				.filter((t) => t.state !== 'settled')
+				.map(when)
+				.sort()[0] ?? null
 	}
 	// Waiting modules first, in the portal's order. Then the settled ones, latest review first.
 	return [...groups.values()].sort((a, b) => {
 		if (a.waitingSince && b.waitingSince) return a.waitingSince.localeCompare(b.waitingSince) || a.module.localeCompare(b.module)
 		if (a.waitingSince || b.waitingSince) return a.waitingSince ? -1 : 1
-		const last = (g: ModuleGroup) => g.threads.map((t) => t.reviewedAt ?? '').sort().at(-1)!
+		const last = (g: ModuleGroup) =>
+			g.threads
+				.map((t) => t.reviewedAt ?? '')
+				.sort()
+				.at(-1)!
 		return last(b).localeCompare(last(a))
 	})
 }

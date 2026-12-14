@@ -360,5 +360,4 @@ export interface DoctorCheck {
 	fix?: string
 }
 
-export const blockingFindings = (review: Pick<Review, 'findings'>): Finding[] =>
-	review.findings.filter((f) => f.status === 'open' && severityInfo(f.severity).blocking)
+export const blockingFindings = (review: Pick<Review, 'findings'>): Finding[] => review.findings.filter((f) => f.status === 'open' && severityInfo(f.severity).blocking)

@@ -96,12 +96,19 @@ test('a whole review: checks, AI passes, second opinion, file and tracker row', 
 		assert.equal(leak.verification, 'verified')
 		assert.equal(leak.evidence[0]!.code, '\tasync destroy() {\n\t\tthis.socket?.destroy()\n\t}', 'quoted from the file')
 		assert.equal(by('Wrong claim').droppedBy, 'verifier')
-		assert.deepEqual(r.assumptions.filter((a) => a.findings.includes(leak.uid)).map((a) => a.text), ['Companion waits for destroy'], 'said once, not twice')
+		assert.deepEqual(
+			r.assumptions.filter((a) => a.findings.includes(leak.uid)).map((a) => a.text),
+			['Companion waits for destroy'],
+			'said once, not twice',
+		)
 		assert.equal(by('Old problem').droppedBy, 'engine')
 		assert.equal(by('Something else').ruleId, 'open/unlisted')
-assert.deepEqual([by('Something else').droppedBy, by('Something else').dropReason], ['merge', 'Same problem as "Deleted connections keep polling"'])
+		assert.deepEqual([by('Something else').droppedBy, by('Something else').dropReason], ['merge', 'Same problem as "Deleted connections keep polling"'])
 		assert.ok(r.findings.some((f) => f.ruleId === 'template/required-files' && f.status === 'open'))
-		assert.ok(r.findings.some((f) => f.ruleId === 'package/version'), 'package.json still says 1.0.0')
+		assert.ok(
+			r.findings.some((f) => f.ruleId === 'package/version'),
+			'package.json still says 1.0.0',
+		)
 		assert.equal(w.calls().filter((c) => c === 'verify').length, 2)
 
 		const md = readFileSync(join(w.paths.reviews, 'acme-box', r.fileName), 'utf8')
@@ -178,8 +185,17 @@ export async function answer(kind, prompt) {
 		const { id } = runner.start({ module: 'acme-box', tag: 'v1.1.0', scope: 'tag' })
 		const r = await until(store, id, ended)
 		assert.equal(r.runStatus, 'finished', r.runError)
-		const state = (title: string) => { const f = r.findings.find((x) => x.title === title)!; return [f.status, f.verification] }
-		assert.deepEqual([state('Kept'), state('Folded in')], [['dropped', 'refuted'], ['open', 'verified']])
+		const state = (title: string) => {
+			const f = r.findings.find((x) => x.title === title)!
+			return [f.status, f.verification]
+		}
+		assert.deepEqual(
+			[state('Kept'), state('Folded in')],
+			[
+				['dropped', 'refuted'],
+				['open', 'verified'],
+			],
+		)
 	} finally {
 		w.remove()
 	}
@@ -263,7 +279,10 @@ test('merging keeps every place and assumption, and ignores answers that make no
 	const order = ['a', 'b', 'c', 'd']
 	const r = make()
 	assert.deepEqual(applyMerge(r, order, { groups: [{ keep: 1, drop: [3, 1] }] }), ['a'])
-	assert.deepEqual(r.findings[0]!.locations.map((l) => l.line), [1, 20])
+	assert.deepEqual(
+		r.findings[0]!.locations.map((l) => l.line),
+		[1, 20],
+	)
 	assert.deepEqual(r.assumptions[0]!.findings, ['a'])
 	assert.equal(r.findings[2]!.status, 'dropped')
 	const milder = make()
@@ -275,6 +294,9 @@ test('merging keeps every place and assumption, and ignores answers that make no
 	for (const groups of [[{ keep: 1, drop: [] }], [{ keep: 0, drop: [1] }], [{ keep: 1, drop: [7] }], [{ keep: 1, drop: [4] }]]) {
 		const same = make()
 		applyMerge(same, order, { groups })
-		assert.ok(same.findings.every((x) => x.status === 'open'), JSON.stringify(groups))
+		assert.ok(
+			same.findings.every((x) => x.status === 'open'),
+			JSON.stringify(groups),
+		)
 	}
 })

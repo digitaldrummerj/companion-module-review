@@ -70,7 +70,12 @@ export function RunPanel({ review, onChange }: { review: ReviewView; onChange: (
 									onSave={async (text, leaving) => onChange(await api.patch(`/api/reviews/${review.id}/assumptions/${a.uid}`, { text }, leaving))}
 								/>
 								<p className="step-note">
-									Affects {a.findings.map((uid) => review.ids[uid]).filter(Boolean).join(', ')}. Based on: <Markdown text={a.basedOn} inline />
+									Affects{' '}
+									{a.findings
+										.map((uid) => review.ids[uid])
+										.filter(Boolean)
+										.join(', ')}
+									. Based on: <Markdown text={a.basedOn} inline />
 								</p>
 								<button type="button" className="more" onClick={() => action.run(async () => onChange(await api.patch(`/api/reviews/${review.id}/assumptions/${a.uid}`, { remove: true })))}>
 									Remove

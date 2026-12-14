@@ -15,7 +15,11 @@ test('editing keeps the first version, and going back to it clears the mark', ()
 	assert.equal(r.findings[0]!.title, 'New title')
 	patchFinding(r, 'a', { severity: 'low' })
 	assert.equal(r.findings.find((f) => f.uid === 'a')!.original!.severity, 'high')
-	assert.deepEqual([...findingIds(r.findings)].sort(), [['a', 'L2'], ['b', 'H1'], ['c', 'L1']])
+	assert.deepEqual([...findingIds(r.findings)].sort(), [
+		['a', 'L2'],
+		['b', 'H1'],
+		['c', 'L1'],
+	])
 	resetFinding(r, 'a')
 	const a = r.findings.find((f) => f.uid === 'a')!
 	assert.deepEqual([a.title, a.severity, a.original], ['Title a', 'high', undefined])
@@ -109,7 +113,10 @@ test('rule settings written by the page keep comments and can be read again', ()
 		setRule(w.paths.rules, 'acme-box', 'template/license', { severity: 'low' })
 		addDismissal(w.paths.rules, 'acme-box', { rule: 'open/unlisted', about: 'Second' })
 		const s = loadSettings(w.paths.rules, 'acme-box')
-		assert.deepEqual(s.dismissed.map((d) => d.about), ['Odd: "thing"', 'Second'])
+		assert.deepEqual(
+			s.dismissed.map((d) => d.about),
+			['Odd: "thing"', 'Second'],
+		)
 		assert.equal(s.rules['template/license']!.severity, 'low')
 	} finally {
 		w.remove()
