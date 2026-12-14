@@ -164,6 +164,27 @@ test("a review doesn't go on when the maintainer moved the version meanwhile", {
 	}
 })
 
+test('what was merged into a refuted finding comes back and gets its own check', { skip: !canRunChecks, timeout: 180_000 }, async () => {
+	const w = setUp(`
+const f = { ruleId: 'lifecycle/destroy-stops-everything', severity: 'high', title: 'Kept', classification: 'new', locations: [{ file: 'src/main.ts', line: 5, endLine: 7 }], whatGoesWrong: 'w', whyItHappens: 'y', howToFix: 'f', confirmBy: 'c', assumptions: [] }
+export async function answer(kind, prompt) {
+	if (kind === 'Connection') return { findings: [f, { ...f, title: 'Folded in' }] }
+	if (kind === 'merge') return { groups: [{ keep: 1, drop: [2] }] }
+	if (kind === 'verify') return { verdict: prompt.includes('Title: Kept') ? 'refuted' : 'confirmed', severity: 'high', locations: [], confirmBy: 'c', reason: 'r', assumptions: [] }
+	return {}
+}`)
+	try {
+		const { store, runner } = w.open()
+		const { id } = runner.start({ module: 'acme-box', tag: 'v1.1.0', scope: 'tag' })
+		const r = await until(store, id, ended)
+		assert.equal(r.runStatus, 'finished', r.runError)
+		const state = (title: string) => { const f = r.findings.find((x) => x.title === title)!; return [f.status, f.verification] }
+		assert.deepEqual([state('Kept'), state('Folded in')], [['dropped', 'refuted'], ['open', 'verified']])
+	} finally {
+		w.remove()
+	}
+})
+
 test('a follow-up checks the earlier findings', { skip: !canRunChecks, timeout: 180_000 }, async () => {
 	const w = setUp(`
 export async function answer(kind) {

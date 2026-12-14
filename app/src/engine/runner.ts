@@ -11,6 +11,7 @@ import { buildModule, checkTemplate, findingsFromHits, readFacts, refineHits } f
 import type { BuildPlace, Hit, ScanHint } from './checks.ts'
 import { PlanLimitError, askClaude } from './claude.ts'
 import { Limiter, StoppedError, moduleGit } from './command.ts'
+import { restoreFinding } from './edits.ts'
 import { parseReview, splitBody } from './markdown.ts'
 import { fetchVersions, lastApproved, newestVersion } from './portal.ts'
 import type { PortalVersion } from './portal.ts'
@@ -378,10 +379,9 @@ export class Runner {
 			const ctx = context()
 			const rules = rulesNow()
 			const pending = () => store.need(id).findings.filter((f) => f.status === 'open' && f.verification === 'pending')
-			const total = pending().length
+			let total = 0
 			let done = 0
-			const results = await Promise.allSettled(
-				pending().map(async (f) => {
+			const check = async (f: Finding) => {
 					const rule = rules.find((r) => r.id === f.ruleId)
 					const answer = await this.twice(() => ask<VerifyAnswer>(verifyPrompt(f, rule, ctx), VERIFY_SCHEMA, `verify-${f.uid.slice(0, 8)}`, () => {}, settings.verifyModel || settings.model), signal)
 					const next = structuredClone(f)
@@ -394,6 +394,13 @@ export class Runner {
 						if (!current || current.status !== 'open' || current.verification !== 'pending') return
 						if (current.original) Object.assign(current, { verification: next.verification, verificationReason: next.verificationReason })
 						else Object.assign(current, next)
+						// What was merged into a refuted finding may still be right. It comes back and gets its own check.
+						if (next.verification === 'refuted') {
+							for (const x of r.findings.filter((y) => y.mergedInto === f.uid && y.droppedBy === 'merge')) {
+								restoreFinding(r, x.uid)
+								x.verification = severityInfo(x.severity).blocking ? 'pending' : 'not-needed'
+							}
+						}
 						if (answer.assumptions.length === 0) return
 						// The second check looked at the same question with fresh eyes, so its assumptions replace the first ones.
 						for (const a of r.assumptions) a.findings = a.findings.filter((uid) => uid !== f.uid)
@@ -401,10 +408,14 @@ export class Runner {
 						for (const a of answer.assumptions) r.assumptions.push({ uid: randomUUID(), text: a.text, basedOn: a.basedOn, findings: [f.uid] })
 					})
 					activity(`${++done} of ${total} checked`)
-				}),
-			)
-			const problem = results.find((x) => x.status === 'rejected')
-			if (problem) throw problem.reason
+			}
+			// More than one round only when a refuted finding brings back others.
+			for (let list = pending(); list.length > 0; list = pending()) {
+				total += list.length
+				const results = await Promise.allSettled(list.map(check))
+				const problem = results.find((x) => x.status === 'rejected')
+				if (problem) throw problem.reason
+			}
 			const after = store.need(id).findings
 			const refuted = after.filter((f) => f.droppedBy === 'verifier').length
 			const uncertain = after.filter((f) => f.status === 'open' && f.verification === 'uncertain').length
