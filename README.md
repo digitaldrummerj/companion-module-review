@@ -6,6 +6,8 @@ Deterministic checks (template compliance, build, lint, file/field rules) run in
 
 **This repo is the workspace; the review system is a plugin.** The orchestrator and review skills, the three review subagents, `/review-module`, and the PowerShell pipeline scripts ship as the **`companion-module-review`** plugin in the [`bitfocus-companion-skills`](https://github.com/digitaldrummerj/bitfocus-companion-skills) marketplace, next to the companion knowledge plugins the reviewers consult (API compliance, template compliance, actions, feedbacks, config, variables, upgrades, OSC). This repo keeps only what is specific to *your* reviews: `reviews/`, the module and template clones, `.claude/settings.json` (which marketplace and plugins to use) and the setup scripts (`setup.ps1`, or `setup.zsh` for zsh).
 
+**Two ways to review.** The [review desk](app/README.md) is a page on your computer that runs the [documented rules](rules/README.md), lets you edit the findings and submits the review; it needs no plugins. The Claude Code plugin described below does the same work from a chat. Both use the same `reviews/` folder and `TRACKER.md`.
+
 ---
 
 ## Setup

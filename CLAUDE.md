@@ -12,6 +12,16 @@ The scripts live in the plugin (`<plugin>/scripts/`); the skill invokes them fro
 
 **Scope** (default `tag`): `tag` = only this release's changes (`previousTag..reviewTag` diff); `module` = the whole current module, flat by severity; `both` = whole module classified new vs pre-existing.
 
+## The review desk (`app/`) and the rules (`rules/`)
+
+`app/` is a local web page that runs the same kind of review without any plugin: scripted checks, four Claude passes over the rules in `rules/`, a second check of every blocking finding, editing in place, and submitting. Start it with `npm start` in `app/`. See [app/README.md](app/README.md).
+
+- A rule is one markdown file in `rules/` with a bad and a good example ([rules/README.md](rules/README.md)). Changes for every module go in `rules/settings.yml`, for one module in `rules/modules/<module>.yml`. Run `npm test` in `app/` after changing a rule.
+- The plugin doesn't read `rules/` yet. When a review preference changes, update the rule too.
+- `app/scripts/pwsh/` is a copy of the plugin's scripts. Change them in the plugin first, then run `npm run sync-scripts -- <plugin path>`.
+- A review the app manages has its data in `.review-data/`. Don't edit its file in `reviews/` by hand or with `edit-finding.ps1`; use the page.
+- Try things out with `COMPANION_REVIEW_ROOT` pointing at a copy of the repo, never against the real `reviews/`.
+
 ## Report-only — the hard rule
 
 Reviews **report only**. NEVER:
@@ -37,6 +47,7 @@ The review touches the Bitfocus developer portal only through the plugin's skill
 - `companion-modules-reviewing/` — cloned modules under review (gitignored; each is its own git repo). **Never commit these.** Override with `COMPANION_MODULES_DIR`.
 - `companion-module-templates/` — official JS/TS templates the validator diffs against, chosen by the module's base API level: `companion-module-template-{js,ts}` (`main`, API 2.1+), `…-v2.0.4` (API 2.0, pinned at the 2026-08-28 commits) and `…-v1` (API 1.x, pinned) (gitignored; cloned by `setup.ps1` / `setup.zsh`). Override with `COMPANION_TEMPLATES_DIR`. **Never auto-updated:** concurrent review sessions share these clones, so an automatic pull would move the reference mid-review. Refresh explicitly with the plugin's `update-templates.ps1` *between* sessions — it is the only thing that ever moves a template.
 - `.claude/settings.json` — the marketplace, the enabled plugins, and the script permissions.
+- `app/` — the review desk (local web page). `rules/` — the documented rules it runs. `.review-data/` — its local data (gitignored).
 - `setup.ps1` / `setup.zsh` — workspace bootstrap (PowerShell / zsh): git hooks, plugin install, module/template directories.
 
 ## Changing the review system
