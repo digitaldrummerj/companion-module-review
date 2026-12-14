@@ -48,8 +48,11 @@ export interface RuleApplies {
 	/** Version range of @companion-module/base, e.g. ">=2.1", "1.x", ">=1.12 <2". */
 	api?: string
 	language?: 'ts' | 'js'
-	/** new = never published; update = published before. */
-	release?: 'new' | 'update'
+	/**
+	 * new = never published; update = published before; first-stable = the first version from 1.0.0 on,
+	 * so a new module or one that was only published as 0.x.
+	 */
+	release?: 'new' | 'update' | 'first-stable'
 	/** Range for the version under review, e.g. "<1.0.0". */
 	version?: string
 	/** At least one of these protocols was detected. */

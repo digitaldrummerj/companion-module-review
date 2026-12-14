@@ -186,6 +186,7 @@ export function loadSettings(rulesDir: string, module?: string | null): RuleSett
 export interface RuleTarget {
 	facts: Pick<ModuleFacts, 'language' | 'apiLevel' | 'baseVersion' | 'protocols'>
 	tag: string
+	previousTag?: string | null
 	newModule: boolean
 }
 
@@ -196,6 +197,10 @@ export function whyNotApplicable(applies: RuleApplies, target: RuleTarget): stri
 	if (applies.language && applies.language !== target.facts.language.toLowerCase()) return `for ${applies.language.toUpperCase()} modules`
 	if (applies.release === 'new' && !target.newModule) return 'for modules that were never published'
 	if (applies.release === 'update' && target.newModule) return 'for modules that were published before'
+	if (applies.release === 'first-stable') {
+		const before = !target.previousTag || inRange(target.previousTag, '<1.0.0')
+		if (!inRange(target.tag, '>=1.0.0') || /^v?1\.0\.0-/.test(target.tag) || !before) return 'for the first version from 1.0.0 on'
+	}
 	if (applies.version && !inRange(target.tag, applies.version)) return `for versions ${applies.version}`
 	if (applies.protocols && !applies.protocols.some((p) => target.facts.protocols.includes(p))) {
 		return `for modules that use ${applies.protocols.join(' or ')}`

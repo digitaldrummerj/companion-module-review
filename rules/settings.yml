@@ -1,0 +1,9 @@
+# Changes to the rules for every module. A module's own changes go in rules/modules/<module>.yml.
+#
+# rules:
+#   lifecycle/status-shows-failure:
+#     severity: low          # critical, high, medium, low, nice, next, note; off or on
+#     reason: Why it changed
+#     note: Extra guidance for the AI
+#     allow: [value]         # accepted values, for rules that support it
+rules: {}

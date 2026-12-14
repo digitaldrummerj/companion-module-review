@@ -1,0 +1,4 @@
+rules:
+  template/prettierignore:
+    allow: [/LICENSE, /LICENSE.md]
+    reason: The module's licence file is called LICENSE, so the changed line does the template's job. Accepted in v1.2.0.

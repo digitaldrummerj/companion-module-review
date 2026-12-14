@@ -1,0 +1,31 @@
+# The AI passes of a review. Each one reads the module once and checks every rule of its group.
+# More groups means more reading, so keep this list short.
+
+lifecycle:
+  title: Connection
+  intro: >
+    You check how the module connects to its device: starting, reconnecting, changed settings,
+    stopping, errors and the connection status. Follow the path from init() and configUpdated()
+    to the working connection, and on to destroy().
+
+behaviour:
+  title: Behaviour
+  open-hunt: true
+  intro: >
+    You check that the module does what it promises: actions send the right command, normal use
+    doesn't crash it, and problems are visible to the user. You are also the one who looks for
+    bugs that no rule describes.
+
+api:
+  title: Companion API
+  intro: >
+    You check that the module uses the Companion module API correctly for the exact version it
+    was built for. The typings in node_modules/@companion-module/base are the final word. Never
+    ask for a feature from a later version.
+
+definitions:
+  title: Buttons, docs and layout
+  intro: >
+    You check what users see in Companion (actions, feedbacks, variables, presets and settings),
+    whether existing buttons survive the update, the help page, the language, and whether the
+    module is laid out like its template.

@@ -1,0 +1,9 @@
+dismissed:
+  - rule: open/unlisted
+    about: Numbering of duplicate MIDI port names ("Port 1 2"), or an upgrade script for port names
+    reason: loopMIDI doesn't allow duplicate names, and the upgrade would change real port names that end in a number. The maintainer declined it.
+    date: 2026-11-01
+  - rule: definitions/upgrade-script-for-changed-ids
+    about: Numbering of duplicate MIDI port names ("Port 1 2"), or an upgrade script for port names
+    reason: The maintainer declined it.
+    date: 2026-11-01
