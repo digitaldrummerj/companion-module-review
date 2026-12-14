@@ -10,6 +10,15 @@ covers: whole-module
 
 A field is missing: Companion drops the second one with the same id.
 
+## Bad
+
+```ts
+options: [
+	{ type: 'number', id: 'value', label: 'Level' },
+	{ type: 'dropdown', id: 'value', label: 'Curve' },
+]
+```
+
 ## Good
 
 Every id is used once within an action, a feedback or the settings.

@@ -9,6 +9,13 @@ applies: { api: ">=2.0" }
 
 The preset exists, but users can't find it. Companion logs a warning.
 
+## Bad
+
+```ts
+const presets = { play: {…}, stop: {…} }
+const structure = [{ id: 'transport', name: 'Transport', definitions: ['play'] }] // stop is missing
+```
+
 ## Good
 
 Every preset id is listed in a section or group of the structure.
