@@ -1,5 +1,5 @@
 // The local copy of a module. It's only for reading and building; nothing is ever committed or pushed from it.
-import { existsSync, lstatSync, mkdirSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { git, run, runOk } from './command.ts'
 import type { CommandOptions } from './command.ts'
@@ -39,9 +39,35 @@ export async function replaceLinks(dir: string, options: CommandOptions = {}): P
 		.map((l) => l.slice(l.indexOf('\t') + 1))
 	for (const file of links) {
 		if (lstatSync(join(dir, file), { throwIfNoEntry: false })?.isSymbolicLink()) {
+			// Removed first: git otherwise sees an unchanged file and leaves the link.
+			unlinkSync(join(dir, file))
 			await git(dir, ['-c', 'core.symlinks=false', 'checkout-index', '--force', '--', file], options)
 		}
 	}
+}
+
+const commitOf = async (dir: string, ref: string): Promise<string | undefined> => {
+	const r = await run('git', ['-C', dir, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
+	return r.code === 0 ? r.stdout.trim() : undefined
+}
+
+/** Where the last published version's tag points in the local copy, before fetching. */
+export const knownTagCommit = (modulesDir: string, module: string, tag: string): Promise<string | undefined> => {
+	const dir = join(modulesDir, `companion-module-${module}`)
+	return existsSync(dir) ? commitOf(dir, `refs/tags/${tag}`) : Promise.resolve(undefined)
+}
+
+/**
+ * The commit to compare with. A tag can be moved after its version was approved, and code that was
+ * never reviewed would then not show up as a change. So the commit seen earlier wins over the tag.
+ */
+export async function baseline(dir: string, tag: string, seenEarlier: string | undefined): Promise<{ commit: string; warning?: string }> {
+	const current = await commitOf(dir, `refs/tags/${tag}`)
+	if (!current) throw new Error(`The module's repository has no tag ${tag}, the last published version`)
+	if (!seenEarlier || seenEarlier === current) return { commit: current }
+	const moved = `The tag ${tag} was moved from ${seenEarlier.slice(0, 7)} to ${current.slice(0, 7)} after it was published.`
+	if (await commitOf(dir, seenEarlier)) return { commit: seenEarlier, warning: `${moved} This review compares with the earlier commit.` }
+	return { commit: current, warning: `${moved} The earlier commit is gone, so changes between the two don't show up. Review the whole module.` }
 }
 
 export async function changedFiles(dir: string, from: string, to: string): Promise<string[]> {

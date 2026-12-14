@@ -1,0 +1,524 @@
+// Runs a review step by step. Every step saves its result, so a stopped review continues where it was.
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { severityInfo } from '../shared/types.ts'
+import type { AppSettings, CodeLocation, Finding, PlanUsage, PriorFinding, Review, RunStep, Scope } from '../shared/types.ts'
+import { FOLLOW_UP_SCHEMA, PASS_SCHEMA, VERIFY_SCHEMA, applyVerdict, followUpPrompt, passPrompt, readPassAnswer, verifyPrompt } from './ai.ts'
+import type { FollowUpAnswer, ModuleContext, PassAnswer, VerifyAnswer } from './ai.ts'
+import { buildModule, checkTemplate, findingsFromHits, readFacts, refineHits } from './checks.ts'
+import type { Hit, ScanHint } from './checks.ts'
+import { PlanLimitError, askClaude } from './claude.ts'
+import { Limiter, StoppedError, git } from './command.ts'
+import { parseReview, splitBody } from './markdown.ts'
+import { fetchVersions, lastApproved, newestVersion } from './portal.ts'
+import type { PortalVersion } from './portal.ts'
+import { baseline, changedFiles, checkoutModule, knownTagCommit, quote } from './repo.ts'
+import { writeReviewFile } from './reviewfile.ts'
+import { loadGroups, loadRules, loadSettings, resolveRules, ruleForCheck } from './rules.ts'
+import { readJson, writeFileSafely } from './store.ts'
+import type { ReviewStore } from './store.ts'
+import { fileNameFor, listReviewFiles, sameTag } from './tracker.ts'
+import { assertModuleName, assertTag } from './workspace.ts'
+import type { Paths } from './workspace.ts'
+
+/** What later steps need from earlier ones. */
+interface RunData {
+	moduleDir: string
+	hints: ScanHint[]
+	changed?: string[]
+	/** Review this one follows up on, relative to reviews/. */
+	previousReview?: string
+}
+
+export interface RunnerOptions {
+	paths: Paths
+	store: ReviewStore
+	settings: () => AppSettings
+	onUsage?: (usage: PlanUsage) => void
+	/** For tests. */
+	claudeCommand?: string
+	versions?: (module: string) => Promise<PortalVersion[]>
+	repoUrl?: (module: string) => string
+}
+
+/** A step's message, and what it adds to the review. Both are saved together with "done". */
+type StepResult = string | { message: string; save: (review: Review) => void }
+
+const now = () => new Date().toISOString()
+
+export class Runner {
+	private readonly o: RunnerOptions
+	private readonly active = new Map<string, AbortController>()
+	private readonly calls: Limiter
+	private pumping = false
+
+	constructor(options: RunnerOptions) {
+		this.o = options
+		this.calls = new Limiter(() => options.settings().parallelCalls)
+		// Whatever was running when the app closed can be resumed.
+		for (const r of options.store.all()) {
+			if (r.runStatus !== 'running' && r.runStatus !== 'queued') continue
+			options.store.update(r.id, (x) => {
+				x.runStatus = 'stopped'
+				x.runError = 'The app was closed during the review.'
+				for (const s of x.steps) if (s.status === 'running') s.status = 'waiting'
+			})
+		}
+	}
+
+	get running(): number {
+		return this.active.size
+	}
+
+	start(input: { module: string; tag: string; scope: Scope }): Review {
+		const module = assertModuleName(input.module.replace(/^companion-module-/, ''))
+		const tag = assertTag(input.tag)
+		const busy = this.o.store.all().find((r) => r.module === module && sameTag(r.tag, tag) && (r.runStatus === 'queued' || r.runStatus === 'running'))
+		if (busy) return busy
+		const at = now()
+		const review: Review = {
+			id: `${module}-${tag}-${at.slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}`,
+			module,
+			tag,
+			previousTag: null,
+			newModule: false,
+			scope: input.scope,
+			createdAt: at,
+			updatedAt: at,
+			runStatus: 'queued',
+			steps: [{ id: 'module', label: 'Get the module', status: 'waiting' }],
+			warnings: [],
+			findings: [],
+			assumptions: [],
+			fileName: fileNameFor(module, tag, at),
+			lint: [],
+		}
+		this.o.store.add(review)
+		this.pump()
+		return this.o.store.need(review.id)
+	}
+
+	resume(id: string): void {
+		const r = this.o.store.need(id)
+		if (r.runStatus !== 'stopped' && r.runStatus !== 'failed') return
+		this.o.store.update(id, (x) => {
+			x.runStatus = 'queued'
+			x.runError = undefined
+			for (const s of x.steps) {
+				if (s.status === 'failed' || s.status === 'running') {
+					s.status = 'waiting'
+					s.message = undefined
+				}
+			}
+			for (const f of x.findings) if (f.verification === 'failed') f.verification = 'pending'
+		})
+		this.pump()
+	}
+
+	stop(id: string): void {
+		const controller = this.active.get(id)
+		if (controller) controller.abort()
+		else if (this.o.store.need(id).runStatus === 'queued') {
+			this.o.store.update(id, (r) => {
+				r.runStatus = 'stopped'
+			})
+		}
+	}
+
+	stopAll(): void {
+		for (const c of this.active.values()) c.abort()
+	}
+
+	/** Starts waiting reviews, oldest first. Two versions of one module share a folder, so never both at once. */
+	private pump(): void {
+		if (this.pumping) return
+		this.pumping = true
+		try {
+			const queued = this.o.store.all().filter((r) => r.runStatus === 'queued').sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+			for (const r of queued) {
+				if (this.active.size >= Math.max(1, this.o.settings().parallelReviews)) break
+				if ([...this.active.keys()].some((id) => this.o.store.get(id)?.module === r.module)) continue
+				const controller = new AbortController()
+				this.active.set(r.id, controller)
+				this.o.store.update(r.id, (x) => {
+					x.runStatus = 'running'
+				})
+				void this.run(r.id, controller.signal).finally(() => {
+					this.active.delete(r.id)
+					this.pump()
+				})
+			}
+		} finally {
+			this.pumping = false
+		}
+	}
+
+	private async run(id: string, signal: AbortSignal): Promise<void> {
+		const { store, paths } = this.o
+		try {
+			await this.steps(id, signal)
+			const failed = store.need(id).steps.filter((s) => s.status === 'failed')
+			if (failed.length > 0) throw new Error(failed.map((s) => `${s.label}: ${s.message}`).join('\n'))
+			store.update(id, (r) => {
+				r.runStatus = 'finished'
+				r.runError = undefined
+			})
+			writeReviewFile(paths, store, id)
+		} catch (e) {
+			if (!store.get(id)) return
+			const stopped = signal.aborted || e instanceof StoppedError
+			store.update(id, (r) => {
+				r.runStatus = stopped ? 'stopped' : 'failed'
+				r.runError = stopped ? undefined : (e as Error).message
+				for (const s of r.steps) if (s.status === 'running') s.status = 'waiting'
+			})
+		}
+	}
+
+	private dataFile(id: string): string {
+		return join(this.o.store.folder(id), 'run.json')
+	}
+
+	private async steps(id: string, signal: AbortSignal): Promise<void> {
+		const { store, paths } = this.o
+		const settings = this.o.settings()
+		const options = { signal, env: { ...process.env, COMPANION_REVIEW_ROOT: paths.root, COMPANION_TEMPLATES_DIR: paths.templates, COMPANION_MODULES_DIR: paths.modules } }
+		const contextDir = join(store.folder(id), 'context')
+		mkdirSync(contextDir, { recursive: true })
+
+		// Always runs: the folder may be on another version since the last time.
+		await this.step(id, 'module', async () => {
+			const { module, tag } = store.need(id)
+			const versions = await (this.o.versions ?? fetchVersions)(module)
+			const current = newestVersion(versions, tag)
+			if (!current) throw new Error(`The portal has no version ${tag} of ${module}`)
+			const previousTag = lastApproved(versions.filter((v) => !sameTag(v.gitTag, tag)))
+			const seenEarlier = previousTag ? (this.reviewedCommit(module, previousTag) ?? (await knownTagCommit(paths.modules, module, previousTag))) : undefined
+			const moduleDir = await checkoutModule(paths.modules, module, tag, options, this.o.repoUrl?.(module))
+			const { facts, hints, warnings } = await readFacts(paths.scripts, moduleDir, tag, options)
+			const review = store.need(id)
+			const data: RunData = { moduleDir, hints }
+			if (review.facts && review.facts.reviewCommit !== facts.reviewCommit && review.findings.length > 0) {
+				throw new Error(`The maintainer changed ${tag} since this review started. Start a new review of it.`)
+			}
+			const from = previousTag ? await baseline(moduleDir, previousTag, seenEarlier) : undefined
+			if (from?.warning) warnings.push(from.warning)
+			writeFileSync(join(contextDir, 'commits.txt'), await git(moduleDir, ['log', '--no-merges', '--format=%h %s%n%b', from ? `${from.commit}..HEAD` : 'HEAD'], options))
+			if (from && review.scope !== 'module') {
+				data.changed = await changedFiles(moduleDir, from.commit, 'HEAD')
+				writeFileSync(join(contextDir, 'changes.diff'), await git(moduleDir, ['diff', '--no-ext-diff', `${from.commit}..HEAD`, '--', '.', ':(exclude)yarn.lock', ':(exclude).yarn'], options))
+			}
+			const earlier = this.previousReview(review, previousTag)
+			if (earlier) {
+				data.previousReview = earlier.path
+				writeFileSync(join(contextDir, 'previous-review.md'), earlier.text)
+			}
+			writeFileSafely(this.dataFile(id), JSON.stringify(data))
+			const groups = loadGroups(paths.rules)
+			store.update(id, (r) => {
+				r.previousTag = previousTag
+				r.newModule = previousTag === null
+				r.facts = { ...facts, template: r.facts?.template, yarnrcTemplate: r.facts?.yarnrcTemplate }
+				r.warnings = warnings
+				if (current.status !== 'PENDING') r.warnings.push(`The portal shows ${tag} as ${current.status.toLowerCase()}, not as waiting for review.`)
+				if (earlier) r.followUp ??= { file: earlier.path.split('/')[1]!, tag: earlier.tag, date: earlier.at.slice(0, 10), verdict: '❌ Changes Required', findings: [] }
+				const plan: [string, string][] = [
+					['module', 'Get the module'],
+					['template', 'Compare with the template'],
+					['build', 'Build, lint and test'],
+					...groups.map((g): [string, string] => [`pass:${g.id}`, g.title]),
+					...(earlier ? [['follow-up', `Check the findings of ${earlier.tag}`] as [string, string]] : []),
+					['verify', 'Second opinion on blocking findings'],
+				]
+				r.steps = plan.map(([stepId, label]) => r.steps.find((s) => s.id === stepId) ?? { id: stepId, label, status: 'waiting' })
+			})
+			return `${facts.language}, API ${facts.apiLevel}${data.changed ? `, ${data.changed.length} changed files since ${previousTag}` : ''}`
+		}, true)
+
+		const data = readJson<RunData>(this.dataFile(id))!
+		const rulesNow = () => {
+			const r = store.need(id)
+			return resolveRules(loadRules(paths.rules), loadSettings(paths.rules), loadSettings(paths.rules, r.module), { facts: r.facts!, tag: r.tag, previousTag: r.previousTag, newModule: r.newModule })
+		}
+
+		await this.step(id, 'template', async () => {
+			const r = store.need(id)
+			const t = await checkTemplate(paths.scripts, data.moduleDir, r.tag, r.newModule, options)
+			if (!['fresh', 'pinned', 'skipped'].includes(t.freshness)) {
+				throw new Error(`Your copy of the template is out of date, so the comparison would be wrong. Update the templates and resume. ${t.freshnessMessage}`)
+			}
+			const hits = await refineHits(t.hits, data.moduleDir, t.templateDir, rulesNow())
+			if (r.facts!.apiAmbiguous) hits.push({ check: 'API-AMBIGUOUS', severity: 'medium', file: 'package.json', message: 'No lockfile entry says which version of `@companion-module/base` is installed.' })
+			return this.addHits('template', hits, rulesNow(), (x) => {
+				x.facts = { ...x.facts!, template: t.template, yarnrcTemplate: t.yarnrcTemplate }
+				x.warnings = [...new Set([...x.warnings, ...t.warnings])]
+			})
+		})
+
+		await this.step(id, 'build', async (activity) => {
+			if (!settings.runBuild) return 'Turned off in the settings'
+			const b = await buildModule(data.moduleDir, store.need(id).facts!, { ...options, timeoutMs: 15 * 60_000 }, activity)
+			const result = this.addHits('build', b.hits, rulesNow())
+			return b.hits.length > 0 ? result : { ...result, message: `Passed: ${b.ran.map((c) => `yarn ${c}`).join(', ')}` }
+		})
+
+		const context = (): ModuleContext => {
+			const r = store.need(id)
+			const dismissed = [...loadSettings(paths.rules).dismissed, ...loadSettings(paths.rules, r.module).dismissed]
+			return { module: r.module, tag: r.tag, previousTag: r.previousTag, newModule: r.newModule, scope: r.scope, facts: r.facts!, moduleDir: data.moduleDir, contextDir, rulesDir: paths.rules, dismissed }
+		}
+		const ask = <T>(prompt: string, schema: object, name: string, activity: (text: string) => void, model = settings.model) => {
+			writeFileSync(join(contextDir, '..', `prompt-${name}.md`), prompt)
+			return this.calls.run(
+				() =>
+					askClaude<T>({
+						prompt,
+						schema,
+						cwd: data.moduleDir,
+						extraDirs: [contextDir, store.need(id).facts!.template?.dir ?? paths.templates],
+						model,
+						timeoutMs: settings.minutesPerCall * 60_000,
+						signal,
+						onActivity: activity,
+						onUsage: this.o.onUsage,
+						command: this.o.claudeCommand,
+					}),
+				signal,
+			)
+		}
+
+		const groups = loadGroups(paths.rules)
+		const passes = groups.map((group) =>
+			this.tryStep(id, `pass:${group.id}`, async (activity) => {
+				const all = rulesNow().filter((x) => x.check !== 'script' && x.on)
+				const rules = all.filter((x) => x.group === group.id)
+				if (rules.length === 0) return 'No rules for this module'
+				const ctx = context()
+				const prompt = passPrompt(group, rules, all.filter((x) => x.group !== group.id), data.hints, ctx)
+				const answer = await this.twice(() => ask<PassAnswer>(prompt, PASS_SCHEMA, group.id, activity), signal)
+				const result = readPassAnswer(answer, group, rules, ctx, data.changed)
+				await this.addEvidence(id, data.moduleDir, result.findings)
+				const open = result.findings.filter((f) => f.status === 'open').length
+				const missed = result.coverage.filter((c) => c.result === 'not-reported').length
+				return {
+					message: `${count(open, 'finding')} from ${count(rules.length, 'rule')}${missed > 0 ? `; no answer for ${missed}` : ''}`,
+					save: (r) => {
+						r.findings.push(...result.findings)
+						r.assumptions.push(...result.assumptions)
+						r.warnings.push(...result.warnings)
+						r.steps.find((s) => s.id === `pass:${group.id}`)!.rules = result.coverage
+					},
+				}
+			}),
+		)
+		if (data.previousReview) {
+			passes.push(
+				this.tryStep(id, 'follow-up', async (activity) => {
+					const answer = await this.twice(() => ask<FollowUpAnswer>(followUpPrompt(context(), store.need(id).followUp!.tag), FOLLOW_UP_SCHEMA, 'follow-up', activity), signal)
+					writeFileSafely(join(store.folder(id), 'follow-up.json'), JSON.stringify(answer))
+					const open = answer.findings.filter((f) => f.status === 'still-open').length
+					return `${count(answer.findings.length, 'earlier finding')} checked, ${open} still open`
+				}),
+			)
+		}
+		await Promise.all(passes)
+		signal.throwIfAborted()
+		// A failed pass can be repeated on its own, so the rest only starts when all of them are in.
+		if (store.need(id).steps.some((s) => s.status === 'failed')) return
+
+		await this.step(id, 'verify', async (activity) => {
+			if (data.previousReview) await this.carryOver(id, data)
+			this.markDuplicates(id)
+			const ctx = context()
+			const rules = rulesNow()
+			const pending = () => store.need(id).findings.filter((f) => f.status === 'open' && f.verification === 'pending')
+			const total = pending().length
+			let done = 0
+			const results = await Promise.allSettled(
+				pending().map(async (f) => {
+					const rule = rules.find((r) => r.id === f.ruleId)
+					const answer = await this.twice(() => ask<VerifyAnswer>(verifyPrompt(f, rule, ctx), VERIFY_SCHEMA, `verify-${f.uid.slice(0, 8)}`, () => {}, settings.verifyModel || settings.model), signal)
+					const next = structuredClone(f)
+					applyVerdict(next, answer, rule)
+					next.evidence = []
+					await this.addEvidence(id, data.moduleDir, [next])
+					store.update(id, (r) => {
+						const current = r.findings.find((x) => x.uid === f.uid)
+						// The reviewer may have changed or dropped it meanwhile. Their decision wins.
+						if (!current || current.status !== 'open' || current.verification !== 'pending') return
+						if (current.original) Object.assign(current, { verification: next.verification, verificationReason: next.verificationReason })
+						else Object.assign(current, next)
+						for (const a of answer.assumptions) r.assumptions.push({ uid: randomUUID(), text: a.text, basedOn: a.basedOn, findings: [f.uid] })
+					})
+					activity(`${++done} of ${total} checked`)
+				}),
+			)
+			const problem = results.find((x) => x.status === 'rejected')
+			if (problem) throw problem.reason
+			const after = store.need(id).findings
+			const refuted = after.filter((f) => f.droppedBy === 'verifier').length
+			const uncertain = after.filter((f) => f.status === 'open' && f.verification === 'uncertain').length
+			return total === 0 ? 'Nothing to check' : `${total} checked, ${refuted} dropped${uncertain > 0 ? `, ${uncertain} need your check` : ''}`
+		})
+	}
+
+	// ── Steps ──────────────────────────────────────────────────────────────────
+
+	private setStep(id: string, step: string, change: Partial<RunStep>): void {
+		this.o.store.update(id, (r) => {
+			const s = r.steps.find((x) => x.id === step)
+			if (s) Object.assign(s, change)
+		})
+	}
+
+	/** Runs a step, unless an earlier run finished it. */
+	private async step(id: string, step: string, work: (activity: (text: string) => void) => Promise<StepResult>, always = false): Promise<void> {
+		if (!always && this.o.store.need(id).steps.find((s) => s.id === step)?.status === 'done') return
+		this.setStep(id, step, { status: 'running', startedAt: now(), finishedAt: undefined, message: undefined, activity: undefined })
+		try {
+			const result = await work((activity) => this.setStep(id, step, { activity }))
+			this.o.store.update(id, (r) => {
+				if (typeof result !== 'string') result.save(r)
+				const s = r.steps.find((x) => x.id === step)
+				if (s) Object.assign(s, { status: 'done', finishedAt: now(), message: typeof result === 'string' ? result : result.message, activity: undefined })
+			})
+		} catch (e) {
+			if (!(e instanceof StoppedError)) this.setStep(id, step, { status: 'failed', finishedAt: now(), message: (e as Error).message, activity: undefined })
+			throw e
+		}
+	}
+
+	/** Like step, but the steps next to it go on when this one fails. */
+	private async tryStep(id: string, step: string, work: (activity: (text: string) => void) => Promise<StepResult>): Promise<void> {
+		try {
+			await this.step(id, step, work)
+		} catch (e) {
+			if (e instanceof StoppedError) return
+		}
+	}
+
+	/** One more try for a call that went wrong. A reached plan limit or a stop isn't repeated. */
+	private async twice<T>(call: () => Promise<T>, signal: AbortSignal): Promise<T> {
+		try {
+			return await call()
+		} catch (e) {
+			if (signal.aborted || e instanceof StoppedError || e instanceof PlanLimitError) throw e
+			return call()
+		}
+	}
+
+	private addHits(step: 'template' | 'build', hits: Hit[], rules: ReturnType<typeof resolveRules>, also?: (r: Review) => void): Exclude<StepResult, string> {
+		const { findings, unknown, off } = findingsFromHits(hits, rules)
+		const skipped = [...new Set(off.map((h) => ruleForCheck(rules, h.check, h.file)!.id))]
+		return {
+			message: `${count(findings.length, 'finding')}${skipped.length > 0 ? `; turned off: ${skipped.join(', ')}` : ''}`,
+			save: (r) => {
+				also?.(r)
+				r.findings.push(...findings)
+				for (const h of unknown) r.warnings.push(`No rule covers the result ${h.check} for ${h.file || 'the module'}: ${h.message}`)
+				r.steps.find((s) => s.id === step)!.rules = rules
+					.filter((x) => x.check === 'script' && x.on && x.from.some((f) => (BUILD_CHECKS.includes(f.check) ? 'build' : 'template') === step))
+					.map((x) => ({ ruleId: x.id, result: findings.some((f) => f.ruleId === x.id) ? 'violated' : 'ok' }))
+			},
+		}
+	}
+
+	private async addEvidence(id: string, dir: string, findings: Finding[]): Promise<void> {
+		const commit = this.o.store.need(id).facts!.reviewCommit ?? 'HEAD'
+		for (const f of findings) {
+			const quotes = await Promise.all(f.locations.slice(0, 4).map((l) => quote(dir, commit, l)))
+			f.evidence = quotes.filter((q) => q !== undefined)
+			if (f.status === 'open' && f.locations.length > 0 && f.evidence.length === 0 && severityInfo(f.severity).blocking) {
+				f.verificationReason = "The lines it points at don't exist in this version."
+				if (f.verification !== 'pending') f.verification = 'uncertain'
+			}
+		}
+	}
+
+	// ── Earlier reviews ────────────────────────────────────────────────────────
+
+	/** The commit this app reviewed for a version. */
+	private reviewedCommit(module: string, tag: string): string | undefined {
+		return this.o.store
+			.all()
+			.filter((r) => r.module === module && sameTag(r.tag, tag) && r.facts?.reviewCommit)
+			.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.facts?.reviewCommit ?? undefined
+	}
+
+	/** The last review of this module, if it asked for changes and nothing was published since. */
+	private previousReview(review: Review, previousTag: string | null) {
+		const { paths } = this.o
+		const file = listReviewFiles(paths.reviews).find((f) => f.module === review.module && f.at < review.createdAt && !f.path.endsWith(`/${review.fileName}`))
+		if (!file || (previousTag && sameTag(file.tag, previousTag))) return undefined
+		const full = join(paths.reviews, file.path)
+		if (!existsSync(full)) return undefined
+		const text = readFileSync(full, 'utf8')
+		return parseReview(text).approved ? undefined : { ...file, text }
+	}
+
+	/** Earlier findings that are still open and that no pass reported again. */
+	private async carryOver(id: string, data: RunData): Promise<void> {
+		const { store, paths } = this.o
+		const answer = readJson<FollowUpAnswer>(join(store.folder(id), 'follow-up.json'))
+		const review = store.need(id)
+		if (!answer || !review.followUp || review.followUp.findings.length > 0) return
+		const before = parseReview(readFileSync(join(paths.reviews, data.previousReview!), 'utf8'))
+		const oldByUid = new Map([...before.ids].map(([uid, oldId]) => [oldId, before.findings.find((f) => f.uid === uid)!]))
+		const add: Finding[] = []
+		const prior = answer.findings.map((a): PriorFinding => {
+			const entry: PriorFinding = { id: a.id, title: a.title, status: a.status, explanation: a.explanation }
+			if (a.status !== 'still-open') return entry
+			const old = oldByUid.get(a.id)
+			const parts = old && splitBody(old.body ?? '')
+			const open = store.need(id).findings.filter((f) => f.status === 'open')
+			if (parts?.scripted) {
+				const same = open.find((f) => f.source.kind === 'script' && f.locations.some((l) => parts.files.includes(l.file)))
+				// The scripts are certain, so they decide about what they check.
+				return same ? { ...entry, findingUid: same.uid } : { ...entry, status: 'fixed', explanation: 'The scripted check no longer reports it.' }
+			}
+			const same = open.find((f) => overlaps(f.locations, a.locations, 10))
+			if (same) return { ...entry, findingUid: same.uid }
+			if (!old || !parts) return entry
+			const f: Finding = {
+				uid: randomUUID(),
+				ruleId: 'open/unlisted',
+				severity: old.severity,
+				title: old.title,
+				whatGoesWrong: parts.whatGoesWrong,
+				whyItHappens: parts.whyItHappens,
+				howToFix: parts.howToFix,
+				confirmBy: '',
+				locations: a.locations,
+				evidence: [],
+				source: { kind: 'follow-up', detail: a.id },
+				verification: severityInfo(old.severity).blocking ? 'pending' : 'not-needed',
+				status: 'open',
+			}
+			add.push(f)
+			return { ...entry, findingUid: f.uid }
+		})
+		await this.addEvidence(id, data.moduleDir, add)
+		store.update(id, (r) => {
+			r.findings.push(...add)
+			r.followUp!.findings = prior
+		})
+	}
+
+	private markDuplicates(id: string): void {
+		this.o.store.update(id, (r) => {
+			const open = r.findings.filter((f) => f.status === 'open' && f.source.kind !== 'script')
+			for (const [i, f] of open.entries()) {
+				const twin = open.slice(0, i).find((g) => g.locations[0] && f.locations[0] && overlaps([g.locations[0]], [f.locations[0]], 0))
+				if (twin) f.maybeDuplicateOf = twin.uid
+			}
+		})
+	}
+}
+
+const BUILD_CHECKS = ['BUILD-INSTALL', 'BUILD-PACKAGE', 'LINT', 'TEST-FAIL']
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
+
+export function overlaps(a: CodeLocation[], b: CodeLocation[], slack: number): boolean {
+	return a.some((x) => b.some((y) => x.file === y.file && x.line !== undefined && y.line !== undefined && x.line <= (y.endLine ?? y.line) + slack && y.line <= (x.endLine ?? x.line) + slack))
+}
