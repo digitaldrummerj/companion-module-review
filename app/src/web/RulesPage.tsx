@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { SEVERITIES } from '../shared/types.ts'
 import type { Dismissal, EffectiveRule, RuleSetting, Severity } from '../shared/types.ts'
 import { api, useLive } from './api.ts'
-import { Banner, FindingKey, Markdown, go, link, useAction } from './ui.tsx'
+import { Banner, FindingKey, Markdown, go, link, useAction, useTitle } from './ui.tsx'
 
 interface RulesAnswer {
 	rules: EffectiveRule[]
@@ -91,7 +91,8 @@ function Change({ rule, module, onSaved }: { rule: EffectiveRule; module: string
 	)
 }
 
-export function RulesPage({ ruleId }: { ruleId: string }) {
+/** The rules, over the whole window. `back` is the page they were opened from. */
+export function RulesPage({ ruleId, back, backTo }: { ruleId: string; back: string; backTo: string }) {
 	const [module, setModule] = useState('')
 	const [search, setSearch] = useState('')
 	const { data, error, reload } = useLive<RulesAnswer>(`/api/rules${module ? `?module=${encodeURIComponent(module)}` : ''}`, (e) => e.type === 'rules')
@@ -102,29 +103,35 @@ export function RulesPage({ ruleId }: { ruleId: string }) {
 		return Object.entries(Object.groupBy(found, (r) => r.category)).sort(([a], [b]) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99)) as [string, EffectiveRule[]][]
 	}, [data, search])
 	const rule = data?.rules.find((r) => r.id === ruleId)
+	useTitle(rule?.title ?? 'Rules', 'rules')
+	// A rule opened from a finding can be far down the list.
+	const list = useRef<HTMLElement>(null)
 	useEffect(() => {
-		document.title = rule ? rule.title : 'Rules'
-	}, [rule])
+		list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' })
+	}, [rule?.id])
 
 	return (
-		<main className="page rules-page">
-			<div className="rules-list">
-				<header className="page-head">
-					<h1>Rules</h1>
-					<label className="field">
-						Show settings for
-						<select value={module} onChange={(e) => setModule(e.target.value)}>
-							<option value="">Every module</option>
-							{data?.modules.map((m) => (
-								<option key={m}>{m}</option>
-							))}
-						</select>
-					</label>
-					<label className="field">
-						Find a rule
-						<input type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
-					</label>
-				</header>
+		<div className="rules-page">
+			<header className="rules-head">
+				<a className="button" href={back}>
+					<span aria-hidden="true">←</span> Back to {backTo}
+				</a>
+				<h1>Rules</h1>
+				<label>
+					Show settings for
+					<select value={module} onChange={(e) => setModule(e.target.value)}>
+						<option value="">Every module</option>
+						{data?.modules.map((m) => (
+							<option key={m}>{m}</option>
+						))}
+					</select>
+				</label>
+				<label className="search">
+					<span className="sr">Find a rule</span>
+					<input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a rule" />
+				</label>
+			</header>
+			<nav className="rules-list" aria-label="Rules" ref={list}>
 				{error && <Banner kind="bad">{error}</Banner>}
 				{groups.map(([category, rules]) => (
 					<section key={category}>
@@ -156,13 +163,14 @@ export function RulesPage({ ruleId }: { ruleId: string }) {
 						</ul>
 					</section>
 				)}
-			</div>
+				{data && groups.length === 0 && <p className="side-empty">No rule matches.</p>}
+			</nav>
 			{rule ? (
-				<article className="rule" key={`${rule.id}|${module}`}>
-					<button type="button" className="quiet back" onClick={() => go('/rules')}>
+				<main className="rule" key={`${rule.id}|${module}`}>
+					<button type="button" className="quiet all-rules" onClick={() => go('/rules')}>
 						All rules
 					</button>
-					<h1>{rule.title}</h1>
+					<h2 className="rule-title">{rule.title}</h2>
 					<p className="finding-meta">
 						{rule.severity === 'varies' ? null : <FindingKey severity={rule.severity} id={label(rule.severity)} />}
 						{rule.severity === 'varies' && <span>{label('varies')}</span>}
@@ -179,18 +187,18 @@ export function RulesPage({ ruleId }: { ruleId: string }) {
 						([key, title]) =>
 							rule.sections[key] && (
 								<section key={key} className={`rule-section ${key}`}>
-									<h2>{title}</h2>
+									<h3>{title}</h3>
 									<Markdown text={rule.sections[key]} />
 								</section>
 							),
 					)}
 					<Change rule={rule} module={module} onSaved={reload} />
-				</article>
+				</main>
 			) : (
-				<div className="rule empty">
+				<main className="rule empty">
 					<p>Pick a rule to see what it looks for, with a bad and a good example.</p>
-				</div>
+				</main>
 			)}
-		</main>
+		</div>
 	)
 }

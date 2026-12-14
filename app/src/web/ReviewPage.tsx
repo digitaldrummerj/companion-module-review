@@ -6,7 +6,7 @@ import type { ReviewView } from './api.ts'
 import { FindingCard } from './FindingCard.tsx'
 import { RunPanel } from './RunPanel.tsx'
 import { SubmitDialog } from './SubmitDialog.tsx'
-import { Banner, Dialog, FindingKey, Markdown, date, go, link, useAction } from './ui.tsx'
+import { Banner, Dialog, FindingKey, Markdown, date, go, link, useAction, useTitle } from './ui.tsx'
 
 const LOOKED_AT = { tag: 'What this release changed', module: 'The whole module', both: 'The whole module, new and old problems apart' } as const
 
@@ -112,9 +112,7 @@ export function ReviewPage({ id }: { id: string }) {
 		const t = setTimeout(() => setUndo(undefined), 12_000)
 		return () => clearTimeout(t)
 	}, [undo])
-	useEffect(() => {
-		document.title = review ? `${review.module} ${review.tag}` : 'Review desk'
-	}, [review])
+	useTitle(review && `${review.module} ${review.tag}`)
 
 	if (!review)
 		return error ? (

@@ -22,6 +22,8 @@ The page opens in your browser. Settings shows whether anything is missing. The 
 3. **Check the findings.** Click any text to change it. Drop what's wrong, and choose whether it may come back. "Needs your check" marks blocking findings that the second check wasn't sure about.
 4. **Submit.** This commits the review with its tracker row and pushes `main`, after you click. Then follow the two steps for the portal: approving and requesting changes happen there, by you.
 
+**Rules**, at the bottom of the list or on any finding, opens the rules in the whole window: read them, turn them off, or change them for every module or just one. Back returns to the review you came from, where you left it.
+
 | State | Meaning |
 | --- | --- |
 | To review, New module | In the portal's queue, nothing done yet |

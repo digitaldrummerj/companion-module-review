@@ -108,9 +108,7 @@ export function Sidebar({ groups, workspace, current }: { groups: ModuleGroup[] 
 			</div>
 
 			<footer className="sidebar-foot">
-				<a href="#/rules" aria-current={current.startsWith('#/rules') ? 'page' : undefined}>
-					Rules
-				</a>
+				<a href="#/rules">Rules</a>
 				<a href="#/settings" aria-current={current === '#/settings' ? 'page' : undefined}>
 					Settings
 				</a>

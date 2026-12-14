@@ -10,15 +10,42 @@ export const go = (path: string): void => {
 	location.hash = path
 }
 
-export function usePlace(): string[] {
-	const read = () => location.hash.replace(/^#\/?/, '').split('?')[0]!.split('/').filter(Boolean).map(decodeURIComponent)
-	const [place, setPlace] = useState(read)
+const readPlace = (): string[] => location.hash.replace(/^#\/?/, '').split('?')[0]!.split('/').filter(Boolean).map(decodeURIComponent)
+const BEHIND = 'behind-rules'
+
+/** The rules take the whole window. `behind` is where Back leads: the place that was open before them, also after a reload. */
+export function usePlace(): { behind: string[]; rule: string | undefined } {
+	const [place, setPlace] = useState(readPlace)
+	const [behind, setBehind] = useState(() => (place[0] === 'rules' ? (JSON.parse(sessionStorage.getItem(BEHIND) ?? '[]') as string[]) : place))
 	useEffect(() => {
-		const onChange = () => setPlace(read())
+		const onChange = () => {
+			const next = readPlace()
+			setPlace(next)
+			if (next[0] !== 'rules') setBehind(next)
+		}
 		addEventListener('hashchange', onChange)
 		return () => removeEventListener('hashchange', onChange)
 	}, [])
-	return place
+	useEffect(() => {
+		sessionStorage.setItem(BEHIND, JSON.stringify(behind))
+	}, [behind])
+	return { behind, rule: place[0] === 'rules' ? place.slice(1).join('/') : undefined }
+}
+
+const titles: { page?: string; rules?: string } = {}
+const showTitle = () => {
+	document.title = titles.rules ?? titles.page ?? 'Review desk'
+}
+/** The name of the browser tab. The rules lie over a page that keeps running, so theirs comes first. */
+export function useTitle(title: string | undefined, layer: 'page' | 'rules' = 'page'): void {
+	useEffect(() => {
+		titles[layer] = title
+		showTitle()
+		return () => {
+			titles[layer] = undefined
+			showTitle()
+		}
+	}, [title, layer])
 }
 
 export const link = (...parts: string[]): string => `#/${parts.map(encodeURIComponent).join('/')}`
@@ -102,6 +129,14 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
 		const d = ref.current
 		d?.showModal()
 		return () => d?.close()
+	}, [])
+	// Going somewhere else with the browser's buttons closes it, or it would block the new page.
+	const close = useRef(onClose)
+	close.current = onClose
+	useEffect(() => {
+		const onLeave = () => close.current()
+		addEventListener('hashchange', onLeave)
+		return () => removeEventListener('hashchange', onLeave)
 	}, [])
 	return (
 		<dialog

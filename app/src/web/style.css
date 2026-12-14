@@ -588,6 +588,7 @@ form > button[type='submit'] + .panel-hint {
 	align-items: start;
 }
 .review-main {
+	container: findings / inline-size;
 	max-width: 57rem;
 }
 .review-main > * + * {
@@ -624,6 +625,11 @@ form > button[type='submit'] + .panel-hint {
 	flex-wrap: wrap;
 	gap: 5px;
 	flex: 1;
+}
+/* Many findings get a row of their own, under the verdict. */
+.deck:has(> :nth-child(13)) {
+	order: 1;
+	flex-basis: 100%;
 }
 .deck button,
 .key-button {
@@ -666,7 +672,7 @@ form > button[type='submit'] + .panel-hint {
 .finding {
 	padding: 16px 0 18px;
 	border-bottom: 1px solid var(--line);
-	scroll-margin-top: 7rem;
+	scroll-margin-top: 9rem;
 }
 .finding > header {
 	display: flex;
@@ -802,6 +808,22 @@ form > button[type='submit'] + .panel-hint {
 	font-size: var(--small);
 	font-weight: 400;
 	color: var(--red);
+}
+
+@container findings (max-width: 50rem) {
+	.deck:has(> :nth-child(5)) {
+		order: 1;
+		flex-basis: 100%;
+	}
+	.finding > header {
+		flex-wrap: wrap;
+	}
+	.finding-title {
+		flex-basis: calc(100% - var(--indent));
+	}
+	.finding-tools {
+		margin-left: var(--indent);
+	}
 }
 
 .menu {
@@ -1063,20 +1085,53 @@ dialog form > * + * {
 	box-shadow: 0 8px 28px rgb(0 0 0 / 0.28);
 }
 
-/* ── Rules ── */
+/* ── Rules: over the whole window, with the page they were opened from kept underneath ── */
 
+.app[inert] {
+	visibility: hidden;
+}
 .rules-page {
+	position: fixed;
+	inset: 0;
 	display: grid;
-	grid-template-columns: 340px minmax(0, 1fr);
-	padding: 0;
-	overflow: hidden;
+	grid-template: auto minmax(0, 1fr) / clamp(20rem, 32vw, 30rem) minmax(0, 1fr);
+	background: var(--page);
+}
+.rules-head {
+	grid-column: 1 / -1;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px 20px;
+	padding: 12px 24px;
+	background: var(--side);
+	border-bottom: 1px solid var(--line);
+}
+.rules-head h1 {
+	font-size: 1.14rem;
+	margin-right: auto;
+}
+.rules-head label {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+	white-space: nowrap;
+}
+.rules-head select {
+	min-width: 0;
+	max-width: 18rem;
+}
+.rules-head .search {
+	flex: 0 1 18rem;
 }
 .rules-list {
 	overflow-y: auto;
-	padding: 24px 16px 60px 24px;
+	padding: 20px 16px 60px;
 	border-right: 1px solid var(--line);
+	scrollbar-width: thin;
 }
-.rules-list section {
+.rules-list section + section {
 	margin-top: 22px;
 }
 .rules-list h2 {
@@ -1088,6 +1143,7 @@ dialog form > * + * {
 	align-items: baseline;
 	gap: 9px;
 	padding: 4px 8px;
+	scroll-margin-block: 6rem;
 	border-radius: 6px;
 	font-size: var(--list);
 	color: inherit;
@@ -1120,7 +1176,13 @@ dialog form > * + * {
 }
 .rule {
 	overflow-y: auto;
-	padding: 24px 32px 80px;
+	padding: 28px 40px 80px;
+}
+.rule-title {
+	font-size: 1.67rem;
+	line-height: 1.25;
+	letter-spacing: -0.01em;
+	text-wrap: balance;
 }
 .rule > * {
 	max-width: 50rem;
@@ -1132,14 +1194,13 @@ dialog form > * + * {
 	color: var(--muted);
 	padding-top: 12vh;
 }
-.rule .back {
+.rule .all-rules {
 	display: none;
 }
 .rule .finding-key {
 	height: 1.6rem;
 }
-.rule-section h2 {
-	font-size: 1rem;
+.rule-section h3 {
 	margin-bottom: 5px;
 }
 .rule-section.bad .prose pre {
@@ -1182,13 +1243,8 @@ dialog form > * + * {
 	.verdict-row {
 		top: 0;
 	}
-	.finding > header {
-		flex-wrap: wrap;
-	}
-	.finding-title {
-		flex-basis: calc(100% - 60px);
-	}
 	.finding-body,
+	.finding-tools,
 	.finding > .banner,
 	.check-me {
 		margin-left: 0;
@@ -1199,7 +1255,14 @@ dialog form > * + * {
 	}
 	.rules-page {
 		display: block;
-		padding: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+	.rules-head {
+		padding: 12px 18px;
+	}
+	.rules-head .search {
+		flex: 1 1 100%;
 	}
 	.rules-list {
 		border: 0;
@@ -1211,7 +1274,7 @@ dialog form > * + * {
 	.rule {
 		padding: 12px 18px 80px;
 	}
-	.rule .back {
+	.rule .all-rules {
 		display: block;
 	}
 }

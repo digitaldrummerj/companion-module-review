@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AppSettings, DoctorCheck, Workspace } from '../shared/types.ts'
 import { api } from './api.ts'
-import { Banner, Markdown, useAction } from './ui.tsx'
+import { Banner, Markdown, useAction, useTitle } from './ui.tsx'
 
 export function SettingsPage({ workspace }: { workspace: Workspace | undefined }) {
 	const [checks, setChecks] = useState<DoctorCheck[]>()
@@ -11,8 +11,8 @@ export function SettingsPage({ workspace }: { workspace: Workspace | undefined }
 	const save = useAction()
 	const templates = useAction()
 	const check = () => look.run(async () => setChecks(await api.get<DoctorCheck[]>('/api/setup')))
+	useTitle('Settings')
 	useEffect(() => {
-		document.title = 'Settings'
 		check()
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [])

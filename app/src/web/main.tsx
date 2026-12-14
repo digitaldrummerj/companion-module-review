@@ -1,7 +1,8 @@
 import '@fontsource-variable/schibsted-grotesk/index.css'
 import '@fontsource/commit-mono/400.css'
+import { useLayoutEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { ModuleGroup, Workspace } from '../shared/types.ts'
+import type { ModuleGroup, Thread, Workspace } from '../shared/types.ts'
 import { useLive } from './api.ts'
 import { FilePage, ReviewPage } from './ReviewPage.tsx'
 import { RulesPage } from './RulesPage.tsx'
@@ -29,8 +30,19 @@ function Home({ groups, workspace }: { groups: ModuleGroup[] | undefined; worksp
 	)
 }
 
+/** What the Back button of the rules calls the place it leads to. */
+function nameOf([kind, a, b]: string[], groups: ModuleGroup[] | undefined): string {
+	const find = (is: (t: Thread) => boolean) => groups?.flatMap((g) => g.threads).find(is)
+	const thread = kind === 'review' ? find((t) => t.reviewId === a) : kind === 'file' ? find((t) => t.files.includes(`${a}/${b}`)) : undefined
+	if (thread) return `${thread.module} ${thread.tag}`
+	if (kind === 'review') return 'the review'
+	if (kind === 'file' && a) return a
+	if (kind === 'version') return `${a} ${b}`
+	return kind === 'settings' ? 'settings' : 'all reviews'
+}
+
 function Page() {
-	const place = usePlace()
+	const { behind: place, rule } = usePlace()
 	const { data: groups, error } = useLive<ModuleGroup[]>('/api/threads', (e) => e.type !== 'workspace' && e.type !== 'rules')
 	const { data: workspace } = useLive<Workspace>('/api/workspace', (e) => e.type === 'workspace')
 	const [kind, a, b] = place
@@ -59,18 +71,27 @@ function Page() {
 				</main>
 			)
 		}
-		if (kind === 'rules') return <RulesPage ruleId={place.slice(1).join('/')} />
 		if (kind === 'settings') return <SettingsPage workspace={workspace} />
 		return <Home groups={groups} workspace={workspace} />
 	}
+	// Back from the rules, the keyboard goes on where it was.
+	const inRules = rule !== undefined
+	const cameFrom = useRef<Element>(null)
+	useLayoutEffect(() => {
+		if (inRules) cameFrom.current = document.activeElement
+		else if (cameFrom.current instanceof HTMLElement) cameFrom.current.focus({ preventScroll: true })
+	}, [inRules])
 	return (
-		<div className={`app ${kind ? 'has-page' : ''}`}>
-			<Sidebar groups={groups} workspace={workspace} current={current} />
-			<button type="button" className="quiet to-list" onClick={() => go('/')}>
-				All reviews
-			</button>
-			{page()}
-		</div>
+		<>
+			<div className={`app ${kind ? 'has-page' : ''}`} inert={inRules}>
+				<Sidebar groups={groups} workspace={workspace} current={current} />
+				<button type="button" className="quiet to-list" onClick={() => go('/')}>
+					All reviews
+				</button>
+				{page()}
+			</div>
+			{inRules && <RulesPage ruleId={rule} back={current} backTo={nameOf(place, groups)} />}
+		</>
 	)
 }
 
