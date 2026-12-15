@@ -158,19 +158,36 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
 	)
 }
 
+/** Browsers offer the clipboard only over https or on the same computer. Opened from another device, the old way still works. */
+async function copy(text: string, near: Element): Promise<void> {
+	if (navigator.clipboard) return navigator.clipboard.writeText(text)
+	const field = document.createElement('textarea')
+	field.value = text
+	field.className = 'sr'
+	near.after(field) // inside the dialog, because the rest of the page can't be selected while one is open
+	field.select()
+	const done = document.execCommand('copy')
+	field.remove()
+	if (!done) throw new Error('The browser refused to copy')
+}
+
 export function Copy({ text, label }: { text: string; label: string }) {
-	const [copied, setCopied] = useState(false)
+	const [result, setResult] = useState<string>()
+	const show = (what: string) => {
+		setResult(what)
+		setTimeout(() => setResult(undefined), 2000)
+	}
 	return (
 		<button
 			type="button"
-			onClick={() =>
-				void navigator.clipboard.writeText(text).then(() => {
-					setCopied(true)
-					setTimeout(() => setCopied(false), 2000)
-				})
+			onClick={(e) =>
+				void copy(text, e.currentTarget).then(
+					() => show('Copied'),
+					() => show('Select it and copy by hand'),
+				)
 			}
 		>
-			{copied ? 'Copied' : label}
+			{result ?? label}
 		</button>
 	)
 }
