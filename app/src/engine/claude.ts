@@ -14,6 +14,8 @@ export interface ClaudeRequest {
 	/** Claude can read this folder and `extraDirs`, nothing else, and can't run commands or change files. */
 	cwd: string
 	extraDirs?: string[]
+	/** Claude gets the reviewer's browser (Claude in Chrome) instead of files. */
+	browser?: boolean
 	model?: string
 	timeoutMs: number
 	signal?: AbortSignal
@@ -30,7 +32,11 @@ export function claudeEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessE
 	return Object.fromEntries(Object.entries(env).filter(([key]) => !API_VARIABLES.test(key)))
 }
 
-export function claudeArgs(request: Pick<ClaudeRequest, 'schema' | 'extraDirs' | 'model'>): string[] {
+const BROWSER_TOOLS = ['tabs_context_mcp', 'tabs_create_mcp', 'tabs_close_mcp', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'browser_batch']
+	.map((t) => `mcp__claude-in-chrome__${t}`)
+	.join(',')
+
+export function claudeArgs(request: Pick<ClaudeRequest, 'schema' | 'extraDirs' | 'model' | 'browser'>): string[] {
 	return [
 		'-p',
 		// No skills, plugins, hooks, MCP servers or CLAUDE.md: everything Claude needs is in the prompt.
@@ -38,10 +44,7 @@ export function claudeArgs(request: Pick<ClaudeRequest, 'schema' | 'extraDirs' |
 		// File tools only work inside cwd and --add-dir.
 		'--restricted',
 		'--strict-mcp-config',
-		'--tools',
-		'Read,Grep,Glob',
-		'--allowedTools',
-		'Read,Grep,Glob',
+		...(request.browser ? ['--chrome', '--tools', '', '--allowedTools', BROWSER_TOOLS] : ['--tools', 'Read,Grep,Glob', '--allowedTools', 'Read,Grep,Glob']),
 		'--permission-mode',
 		'dontAsk',
 		'--no-session-persistence',
@@ -93,7 +96,9 @@ export async function askClaude<T>(request: ClaudeRequest): Promise<T> {
 							? `Searching for ${c.input.pattern}`
 							: c.name === 'Glob'
 								? `Looking for ${c.input.pattern}`
-								: 'Writing down the result'
+								: c.name.startsWith('mcp__claude-in-chrome')
+									? 'Working in your browser'
+									: 'Writing down the result'
 				request.onActivity?.(what)
 			}
 		} else if (event.type === 'rate_limit_event' && event.rate_limit_info) {
