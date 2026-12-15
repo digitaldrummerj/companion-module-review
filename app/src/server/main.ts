@@ -1,12 +1,10 @@
 import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { findPaths } from '../engine/workspace.ts'
 import { addApi } from './api.ts'
-import { App, answerTo } from './http.ts'
+import { App } from './http.ts'
 
 const { values } = parseArgs({ options: { port: { type: 'string', default: '4700' }, network: { type: 'boolean', default: false }, 'no-open': { type: 'boolean', default: false } } })
 const port = Number(values.port)
@@ -18,20 +16,9 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 const paths = findPaths()
 
-/** Kept between starts, so a page that is still open goes on working. */
-function pageKey(): string {
-	const file = join(paths.data, 'key')
-	if (existsSync(file)) return readFileSync(file, 'utf8').trim()
-	const key = randomBytes(24).toString('base64url')
-	mkdirSync(paths.data, { recursive: true })
-	writeFileSync(file, key, { mode: 0o600 })
-	return key
-}
-const key = pageKey()
-// After the #, so it's never sent anywhere.
-const address = (host: string) => `http://${host}:${port}/#key=${key}`
+const address = (host: string) => `http://${host}:${port}/`
 const url = address('127.0.0.1')
-const app = new App(join(dirname(dirname(import.meta.dirname)), 'dist', 'web'), key)
+const app = new App(join(dirname(dirname(import.meta.dirname)), 'dist', 'web'))
 
 const showAddresses = (title: string) => {
 	console.log(`${title}: ${url}`)
@@ -53,12 +40,10 @@ const openPage = () => {
  * start next to one for this computer, on the same port, and both would write the same reviews.
  */
 async function whoIsThere(): Promise<'nobody' | 'this app' | 'this app, on the network' | 'another program'> {
-	// The address has the key in it, so it's only shown when this app answers.
-	const challenge = randomBytes(16).toString('hex')
 	try {
-		const response = await fetch(`http://127.0.0.1:${port}/api/hello?challenge=${challenge}`, { signal: AbortSignal.timeout(3000) })
-		const { answer, network: open } = (await response.json()) as { answer?: string; network?: boolean }
-		if (answer !== answerTo(challenge, key, port)) return 'another program'
+		const response = await fetch(`http://127.0.0.1:${port}/api/hello`, { signal: AbortSignal.timeout(3000) })
+		const { app: name, network: open } = (await response.json()) as { app?: string; network?: boolean }
+		if (name !== 'review-desk') return 'another program'
 		return open ? 'this app, on the network' : 'this app'
 	} catch (e) {
 		return ((e as Error).cause as NodeJS.ErrnoException | undefined)?.code === 'ECONNREFUSED' ? 'nobody' : 'another program'

@@ -13,7 +13,7 @@ npm install                           # once, and after an update
 npm start
 ```
 
-The page opens in your browser. Settings shows whether anything is missing. The address has a key in it, so other programs can't use the page; `npm start` shows it again.
+The page opens in your browser. Settings shows whether anything is missing.
 
 ### From another device
 
@@ -21,7 +21,7 @@ The page opens in your browser. Settings shows whether anything is missing. The 
 npm run start:network
 ```
 
-Same as `npm start`, but it listens on 0.0.0.0. Open one of the printed addresses on the other device; the key in it is needed only once per browser. Stop a running copy first.
+Same as `npm start`, but it listens on 0.0.0.0. Open one of the printed addresses on the other device. Stop a running copy first.
 
 ## A review
 
@@ -47,7 +47,7 @@ Same as `npm start`, but it listens on 0.0.0.0. Open one of the printed addresse
 | --- | --- |
 | `reviews/` | The review files and `TRACKER.md`, always in step with the page |
 | `rules/` | The rules and their settings |
-| `.review-data/` | Yours only, not in git: drafts, settings, module clones, the page's key |
+| `.review-data/` | Yours only, not in git: drafts, settings, module clones |
 
 Every edit is saved right away. If the app isn't running, the browser keeps the text and saves it when the app is back. If someone changes a review file outside the app, the page asks which version counts.
 
@@ -69,7 +69,7 @@ Modules come from strangers, so:
 
 - Claude can only read the module, its template and the Companion base package. It can't run commands, change files or use the internet.
 - A build runs the module's code. It gets a throwaway copy, an empty home folder and none of your tokens. On macOS, a sandbox also keeps it away from your files, your keychain and other apps. On Windows and Linux there is no sandbox: turn building off in Settings if you don't want that. The app was only tried on macOS so far.
-- The server only answers a page that has the key. With `npm start` it answers on this computer only, with `npm run start:network` also on the network.
+- With `npm start` the server answers on this computer only. With `npm run start:network`, anyone on your network can use it.
 
 ## Working on the app
 

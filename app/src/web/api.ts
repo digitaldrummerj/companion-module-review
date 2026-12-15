@@ -3,23 +3,6 @@ import type { Review } from '../shared/types.ts'
 
 export type ReviewView = Review & { ids: Record<string, string>; approved: boolean }
 
-// The address from `npm start` carries a key. It moves from the address into the browser's storage.
-const KEY = 'review-key'
-function pageKey(): string {
-	const given = /^#key=([\w-]+)$/.exec(location.hash)?.[1]
-	if (given) {
-		localStorage.setItem(KEY, given)
-		history.replaceState(null, '', location.pathname)
-	}
-	return localStorage.getItem(KEY) ?? ''
-}
-let key = pageKey()
-addEventListener('hashchange', () => {
-	if (!location.hash.startsWith('#key=')) return
-	key = pageKey()
-	location.reload()
-})
-
 export class ApiError extends Error {
 	/** 0: the app isn't running. */
 	readonly status: number
@@ -32,7 +15,7 @@ export class ApiError extends Error {
 async function call<T>(method: string, path: string, body?: object, keepalive = false): Promise<T> {
 	let response: Response
 	try {
-		response = await fetch(path, { method, headers: { 'content-type': 'application/json', 'x-review-key': key }, body: body && JSON.stringify(body), keepalive })
+		response = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body), keepalive })
 	} catch {
 		throw new ApiError(0, "The app isn't running. Start it with `npm start`.")
 	}
@@ -64,7 +47,7 @@ const setConnected = (ok: boolean) => {
 }
 
 function connect(): void {
-	source = new EventSource(`/api/events?key=${encodeURIComponent(key)}`)
+	source = new EventSource('/api/events')
 	source.onopen = () => {
 		setConnected(true)
 		// Something may have changed while the app was closed.

@@ -10,7 +10,7 @@ import { writeReviewFile } from '../src/engine/reviewfile.ts'
 import { loadSettings } from '../src/engine/rules.ts'
 import { ReviewStore } from '../src/engine/store.ts'
 import { addApi } from '../src/server/api.ts'
-import { App, answerTo } from '../src/server/http.ts'
+import { App } from '../src/server/http.ts'
 import { review, sh, tempWorkspace, write } from './helpers.ts'
 
 const freePort = () =>
@@ -29,10 +29,10 @@ async function setUp(network = false) {
 	writeReviewFile(w.paths, store, review().id)
 	write(w.dir, { 'web/index.html': '<p>page</p>', 'private.txt': 'private' })
 	const port = await freePort()
-	const app = new App(join(w.dir, 'web'), 'the-key')
+	const app = new App(join(w.dir, 'web'))
 	const api = addApi(app, w.paths, { offline: true })
 	const server = await app.listen(port, network)
-	const call = async (method: string, path: string, body?: object, headers: Record<string, string> = { 'x-review-key': 'the-key' }) => {
+	const call = async (method: string, path: string, body?: object, headers: Record<string, string> = {}) => {
 		const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body && JSON.stringify(body) })
 		const text = await r.text()
 		return { status: r.status, text, json: r.headers.get('content-type')?.includes('json') ? JSON.parse(text) : undefined }
@@ -44,18 +44,11 @@ async function setUp(network = false) {
 
 const id = review().id
 
-test('other websites and other programs cannot use the server', async () => {
+test('other websites cannot use the server', async () => {
 	const w = await setUp()
 	try {
 		assert.equal(await w.withHost('evil.example'), 403)
-		assert.equal((await w.call('POST', `/api/reviews/${id}/stop`, {}, { origin: 'http://evil.example', 'x-review-key': 'the-key' })).status, 403)
-		assert.equal((await w.call('POST', `/api/reviews/${id}/stop`, {}, {})).status, 401, 'nothing works without the key')
-		assert.equal((await w.call('GET', '/api/threads', undefined, { 'x-review-key': 'guess' })).status, 401)
-		assert.equal((await w.call('GET', '/api/events', undefined, {})).status, 401)
-		const hello = (await w.call('GET', '/api/hello?challenge=abc', undefined, {})).json
-		assert.equal(hello.answer, answerTo('abc', 'the-key', w.port))
-		assert.notEqual(hello.answer, answerTo('abc', 'the-key', w.port + 1))
-		assert.ok(!JSON.stringify(hello).includes('the-key'))
+		assert.equal((await w.call('POST', `/api/reviews/${id}/stop`, {}, { origin: 'http://evil.example' })).status, 403)
 		assert.equal((await w.call('GET', '/api/threads')).status, 200)
 		for (const path of ['/../private.txt', '/%2e%2e/private.txt', '/..%2fprivate.txt']) assert.ok(!(await w.call('GET', path)).text.includes('private'))
 		assert.equal((await w.call('GET', '/api/files/..%2f..%2fx/private.txt')).status, 400)
@@ -64,14 +57,12 @@ test('other websites and other programs cannot use the server', async () => {
 	}
 })
 
-test('other devices can connect only when asked for, and need the key too', async () => {
+test('other devices can connect only when asked for', async () => {
 	const [local, open] = [await setUp(), await setUp(true)]
 	try {
 		assert.equal(await local.withHost(`desk:${local.port}`), 403)
-		// 401: the name is fine, the key is missing.
-		assert.equal(await open.withHost(`desk:${open.port}`), 401)
-		assert.equal((await open.call('GET', '/api/threads')).status, 200)
-		assert.equal((await open.call('GET', '/api/threads', undefined, { 'x-review-key': 'the-key', origin: 'http://evil.example' })).status, 403)
+		assert.equal(await open.withHost(`desk:${open.port}`), 200)
+		assert.equal((await open.call('GET', '/api/threads', undefined, { origin: 'http://evil.example' })).status, 403)
 	} finally {
 		local.close()
 		open.close()
@@ -82,7 +73,6 @@ test("a second start never runs next to the first, also not on the network's add
 	const main = join(dirname(import.meta.dirname), 'src', 'server', 'main.ts')
 	for (const open of [false, true]) {
 		const w = await setUp(open)
-		write(w.paths.data, { key: 'the-key' })
 		const start = (...args: string[]) =>
 			new Promise<{ code: number | null; text: string }>((done) => {
 				const child = spawn(process.execPath, [main, '--no-open', '--port', String(w.port), ...args], { env: { ...process.env, COMPANION_REVIEW_ROOT: w.dir }, timeout: 15_000 })
