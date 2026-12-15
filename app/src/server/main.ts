@@ -1,12 +1,12 @@
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { networkInterfaces } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { findPaths } from '../engine/workspace.ts'
 import { addApi } from './api.ts'
 import { App, answerTo } from './http.ts'
-import { isTailscale, ownAddresses, ownNames, tailscaleName } from './network.ts'
 
 const { values } = parseArgs({ options: { port: { type: 'string', default: '4700' }, network: { type: 'boolean', default: false }, 'no-open': { type: 'boolean', default: false } } })
 const port = Number(values.port)
@@ -31,17 +31,13 @@ const key = pageKey()
 // After the #, so it's never sent anywhere.
 const address = (host: string) => `http://${host}:${port}/#key=${key}`
 const url = address('127.0.0.1')
-const tailscale = network ? await tailscaleName() : undefined
 const app = new App(join(dirname(dirname(import.meta.dirname)), 'dist', 'web'), key)
 
 const showAddresses = (title: string) => {
 	console.log(`${title}: ${url}`)
 	if (!network) return
-	const own = ownAddresses()
-	const lines = [...(tailscale ? [['Tailscale', tailscale]] : []), ...own.filter(isTailscale).map((a) => ['Tailscale', a]), ...own.filter((a) => !isTailscale(a)).map((a) => ['Local network', a])]
-	console.log('\nOn other devices. Whoever has one of these addresses can use the app as you, so keep them to yourself:')
-	for (const [where, host] of lines) console.log(`  ${where!.padEnd(14)} ${address(host!)}`)
-	console.log('Tailscale encrypts what is sent. The local network does not.\n')
+	const others = Object.values(networkInterfaces()).flatMap((list) => (list ?? []).filter((a) => a.family === 'IPv4' && !a.internal))
+	for (const a of others) console.log(`On the network: ${address(a.address)}`)
 }
 
 const openPage = () => {
@@ -87,7 +83,7 @@ function leave(there: Awaited<ReturnType<typeof whoIsThere>>): never {
 // Take the port before touching any saved review: a second copy of the app must not change them.
 const there = await whoIsThere()
 if (there !== 'nobody') leave(there)
-const server = await app.listen(port, network ? ownNames(tailscale) : undefined).catch(async (e: NodeJS.ErrnoException) => {
+const server = await app.listen(port, network).catch(async (e: NodeJS.ErrnoException) => {
 	if (e.code !== 'EADDRINUSE') throw e
 	return leave(await whoIsThere())
 })

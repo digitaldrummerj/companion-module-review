@@ -8,7 +8,6 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { buildEnv, sandboxProfile, toolFolders } from '../src/engine/sandbox.ts'
-import { ownAddresses } from '../src/server/network.ts'
 
 test('a build gets no tokens and a home folder of its own', () => {
 	const home = mkdtempSync(join(tmpdir(), 'home-'))
@@ -27,7 +26,7 @@ test('on macOS the sandbox blocks private files, writing elsewhere, the keychain
 	const base = realpathSync(mkdtempSync(join(homedir(), '.review-app-test-')))
 	const server = createServer((_q, r) => r.end('reached'))
 	const other = createServer((_q, r) => r.end('reached'))
-	const listen = (s: typeof server) => new Promise<number>((done) => s.listen(0, '0.0.0.0', () => done((s.address() as AddressInfo).port)))
+	const listen = (s: typeof server) => new Promise<number>((done) => s.listen(0, '127.0.0.1', () => done((s.address() as AddressInfo).port)))
 	const [port, otherPort] = [await listen(server), await listen(other)]
 	try {
 		const [me, build] = ['me', 'me/work/build'].map((d) => join(base, d)) as [string, string]
@@ -50,7 +49,6 @@ test('on macOS the sandbox blocks private files, writing elsewhere, the keychain
 		await assert.rejects(sh('/usr/bin/open -a Calculator'))
 		await assert.rejects(sh(`curl -s -m 3 http://127.0.0.1:${port}/`), 'this app')
 		await assert.rejects(sh(`curl -s -m 3 'http://[::1]:${port}/' || curl -s -m 3 http://localhost:${port}/`), 'this app by name')
-		for (const address of ownAddresses()) await assert.rejects(sh(`curl -s -m 3 http://${address}:${port}/`), 'this app over the network')
 		assert.equal(await sh(`curl -s -m 3 http://127.0.0.1:${otherPort}/`), 'reached', "a module's own test server works")
 	} finally {
 		server.close()

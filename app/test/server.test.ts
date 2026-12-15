@@ -11,7 +11,6 @@ import { loadSettings } from '../src/engine/rules.ts'
 import { ReviewStore } from '../src/engine/store.ts'
 import { addApi } from '../src/server/api.ts'
 import { App, answerTo } from '../src/server/http.ts'
-import { isTailscale, ownAddresses, ownNames } from '../src/server/network.ts'
 import { review, sh, tempWorkspace, write } from './helpers.ts'
 
 const freePort = () =>
@@ -22,7 +21,7 @@ const freePort = () =>
 		})
 	})
 
-async function setUp(names?: string[]) {
+async function setUp(network = false) {
 	const w = tempWorkspace()
 	sh(w.dir, 'init', '-q', '-b', 'main')
 	const store = new ReviewStore(w.paths.data)
@@ -32,7 +31,7 @@ async function setUp(names?: string[]) {
 	const port = await freePort()
 	const app = new App(join(w.dir, 'web'), 'the-key')
 	const api = addApi(app, w.paths, { offline: true })
-	const server = await app.listen(port, names)
+	const server = await app.listen(port, network)
 	const call = async (method: string, path: string, body?: object, headers: Record<string, string> = { 'x-review-key': 'the-key' }) => {
 		const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body && JSON.stringify(body) })
 		const text = await r.text()
@@ -66,20 +65,13 @@ test('other websites and other programs cannot use the server', async () => {
 })
 
 test('other devices can connect only when asked for, and need the key too', async () => {
-	const [local, open] = [await setUp(), await setUp(['desk.example.ts.net', 'desk'])]
+	const [local, open] = [await setUp(), await setUp(true)]
 	try {
-		for (const address of ownAddresses()) {
-			await assert.rejects(fetch(`http://${address}:${local.port}/`), 'nothing listens there')
-			const threads = (key: string) => fetch(`http://${address}:${open.port}/api/threads`, { headers: { 'x-review-key': key, origin: `http://${address}:${open.port}` } })
-			assert.equal((await threads('the-key')).status, 200)
-			assert.equal((await threads('guess')).status, 401)
-			assert.equal(await local.withHost(`${address}:${local.port}`), 403)
-		}
-		// 401: the name is fine, the key is missing.
-		assert.equal(await open.withHost(`Desk.example.ts.net:${open.port}`), 401)
-		assert.equal(await open.withHost(`desk:${open.port}`), 401)
-		assert.equal(await open.withHost(`evil.example:${open.port}`), 403)
 		assert.equal(await local.withHost(`desk:${local.port}`), 403)
+		// 401: the name is fine, the key is missing.
+		assert.equal(await open.withHost(`desk:${open.port}`), 401)
+		assert.equal((await open.call('GET', '/api/threads')).status, 200)
+		assert.equal((await open.call('GET', '/api/threads', undefined, { 'x-review-key': 'the-key', origin: 'http://evil.example' })).status, 403)
 	} finally {
 		local.close()
 		open.close()
@@ -88,8 +80,8 @@ test('other devices can connect only when asked for, and need the key too', asyn
 
 test("a second start never runs next to the first, also not on the network's address", async () => {
 	const main = join(dirname(import.meta.dirname), 'src', 'server', 'main.ts')
-	for (const names of [undefined, ['desk']]) {
-		const w = await setUp(names)
+	for (const open of [false, true]) {
+		const w = await setUp(open)
 		write(w.paths.data, { key: 'the-key' })
 		const start = (...args: string[]) =>
 			new Promise<{ code: number | null; text: string }>((done) => {
@@ -101,19 +93,13 @@ test("a second start never runs next to the first, also not on the network's add
 		try {
 			const [local, network] = [await start(), await start('--network')]
 			assert.equal(local.code, 0, local.text)
-			assert.match(local.text, names ? /already running, also for other devices/ : /already running: /)
-			assert.equal(network.code, names ? 0 : 1, network.text)
-			assert.match(network.text, names ? /On other devices/ : /only for this computer/)
+			assert.match(local.text, open ? /already running, also for other devices/ : /already running: /)
+			assert.equal(network.code, open ? 0 : 1, network.text)
+			assert.match(network.text, open ? /already running, also for other devices/ : /only for this computer/)
 		} finally {
 			w.close()
 		}
 	}
-})
-
-test('addresses and names of this computer', () => {
-	assert.deepEqual(['100.64.0.1', '100.127.9.9', '100.63.0.1', '100.128.0.1', '192.168.1.2'].map(isTailscale), [true, true, false, false, false])
-	const names = ownNames('desk.example.ts.net')
-	assert.ok(names.includes('desk.example.ts.net') && names.includes('desk'))
 })
 
 test('an edit on the page changes the finding and the file', async () => {

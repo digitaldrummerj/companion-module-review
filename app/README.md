@@ -21,13 +21,7 @@ The page opens in your browser. Settings shows whether anything is missing. The 
 npm run start:network
 ```
 
-This does the same as `npm start`, and also answers other devices: over Tailscale, and on the network this computer is on (it listens on 0.0.0.0). It prints an address for each. Open one of those on the other device; the key in it is needed only once per browser.
-
-Whoever has such an address can use the app as you, which includes pushing a review, so keep it to yourself. Prefer the Tailscale address: Tailscale encrypts the connection, a local network doesn't.
-
-The key stays the same between starts. If someone else may have seen it, stop the app, delete `.review-data/key` and start again: every old address stops working.
-
-If the app is already running, stop it first with Ctrl+C. Only one can run at a time.
+Same as `npm start`, but it listens on 0.0.0.0. Open one of the printed addresses on the other device; the key in it is needed only once per browser. Stop a running copy first.
 
 ## A review
 
