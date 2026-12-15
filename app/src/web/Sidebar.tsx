@@ -75,6 +75,9 @@ export function Sidebar({ groups, workspace, current }: { groups: ModuleGroup[] 
 					{refresh.busy ? 'Reading…' : 'Refresh'}
 				</button>
 			</div>
+			<a className="button several-link" href="#/several" aria-current={current === '#/several' ? 'page' : undefined}>
+				Review several
+			</a>
 			{!connected && (
 				<p className="side-problem">
 					The app isn't running. Start it with <code>npm start</code>. Your edits are kept.

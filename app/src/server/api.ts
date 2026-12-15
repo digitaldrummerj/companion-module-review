@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { Assigner } from '../engine/assign.ts'
 import { commitAndPush, isWaitingForPortal, planSubmit, refreshDelivery, repoWebUrl } from '../engine/delivery.ts'
 import { addDismissal, addFinding, confirmFinding, dropFinding, editAssumption, moveFinding, patchFinding, resetFinding, restoreFinding, setRule } from '../engine/edits.ts'
 import type { FindingPatch } from '../engine/edits.ts'
@@ -14,7 +15,7 @@ import { ReviewStore, readJson, writeFileSafely } from '../engine/store.ts'
 import { buildGroups } from '../engine/threads.ts'
 import { changeTracker, listReviewFiles, readTracker, withRow } from '../engine/tracker.ts'
 import type { ReviewFile } from '../engine/tracker.ts'
-import { assertModuleName } from '../engine/workspace.ts'
+import { assertModuleName, assertTag } from '../engine/workspace.ts'
 import type { Paths } from '../engine/workspace.ts'
 import { DEFAULT_SETTINGS, isSeverity } from '../shared/types.ts'
 import type { AppSettings, PlanUsage, Review, RuleSetting, Scope, Severity, Workspace } from '../shared/types.ts'
@@ -33,7 +34,7 @@ export interface Api {
 	stop: () => void
 }
 
-export function addApi(app: App, paths: Paths, options: { claudeCommand?: string; offline?: boolean; port?: number } = {}): Api {
+export function addApi(app: App, paths: Paths, options: { claudeCommand?: string; offline?: boolean; port?: number; portal?: string } = {}): Api {
 	const store = new ReviewStore(paths.data)
 	const settingsFile = join(paths.data, 'settings.json')
 	let settings: AppSettings = { ...DEFAULT_SETTINGS, ...readJson<Partial<AppSettings>>(settingsFile) }
@@ -42,17 +43,29 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 	let queueError: string | null = null
 	let user: string | null | undefined
 
+	const onUsage = (u: PlanUsage) => {
+		// The window closest to its limit is the one that matters.
+		if (!usage || u.utilization >= usage.utilization || u.window === usage.window) usage = u
+		app.send({ type: 'workspace' })
+	}
+	const whoAmI = async () => (user ??= options.offline ? null : await githubUser())
+	const assigner = new Assigner({
+		dataDir: paths.data,
+		user: whoAmI,
+		settings: () => settings,
+		onChange: () => app.send({ type: 'threads' }),
+		onUsage,
+		claudeCommand: options.claudeCommand,
+		portal: options.portal,
+	})
 	const runner = new Runner({
 		paths,
 		store,
 		settings: () => settings,
 		claudeCommand: options.claudeCommand,
 		appPort: options.port,
-		onUsage: (u) => {
-			// The window closest to its limit is the one that matters.
-			if (!usage || u.utilization >= usage.utilization || u.window === usage.window) usage = u
-			app.send({ type: 'workspace' })
-		},
+		assign: (module, signal, activity) => assigner.assign(module, signal, activity),
+		onUsage,
 	})
 	store.on('change', (r) => app.send({ type: 'review', id: r.id }))
 	store.on('removed', (id) => app.send({ type: 'removed', id }))
@@ -85,11 +98,11 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 	}
 
 	app.on('GET', '/api/workspace', async (): Promise<Workspace> => {
-		user ??= options.offline ? null : await githubUser()
+		await whoAmI()
 		return {
 			root: paths.root,
 			branch: (await git(paths.root, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim(),
-			user,
+			user: user ?? null,
 			repoUrl: await repoWebUrl(paths.root),
 			queueFetchedAt: queue?.fetchedAt ?? null,
 			queueError,
@@ -97,7 +110,13 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 			usage,
 		}
 	})
-	app.on('GET', '/api/threads', () => buildGroups({ queue, tracker: readTracker(paths.tracker), files: listReviewFiles(paths.reviews), reviews: store.all(), verdictOf }))
+	app.on('GET', '/api/threads', () =>
+		buildGroups({ queue, tracker: readTracker(paths.tracker), files: listReviewFiles(paths.reviews), reviews: store.all(), verdictOf }).map((g) => ({
+			...g,
+			reviewer: assigner.reviewer(g.module),
+			assigning: assigner.busy.has(g.module),
+		})),
+	)
 	app.on('POST', '/api/queue/refresh', refreshQueue)
 	app.on('GET', '/api/setup', () => checkSetup(paths))
 	app.on('POST', '/api/templates/update', async () => {
@@ -127,6 +146,15 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 		return settings
 	})
 
+	// ── Who reviews what ───────────────────────────────────────────────────────
+
+	app.on('POST', '/api/reviewers', () => assigner.lookUp([...new Set((queue?.entries ?? []).map((e) => e.module))]))
+	app.on('POST', '/api/assign', async ({ body }) => {
+		const result = await assigner.assign(assertModuleName(str(body.module, 'module')))
+		if (result.outcome === 'failed') throw new HttpError(502, result.problem ?? "It didn't work, and Claude gave no reason")
+		return result
+	})
+
 	// ── Reviews ────────────────────────────────────────────────────────────────
 
 	/** Findings with their ids, so the page and the file always show the same ones. */
@@ -146,6 +174,16 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 		if (!['tag', 'module', 'both'].includes(scope)) throw new HttpError(400, 'Unknown scope')
 		return view(runner.start({ module: str(body.module, 'module'), tag: str(body.tag, 'tag'), scope }))
 	})
+	/** Several at once. Each one first makes you the reviewer. */
+	app.on('POST', '/api/reviews/several', ({ body }) => {
+		const scope = (body.scope ?? settings.defaultScope) as Scope
+		if (!['tag', 'module', 'both'].includes(scope)) throw new HttpError(400, 'Unknown scope')
+		const versions = (Array.isArray(body.versions) ? body.versions : []) as { module?: unknown; tag?: unknown }[]
+		const checked = versions.map((v) => ({ module: assertModuleName(str(v.module, 'module')), tag: assertTag(str(v.tag, 'tag')) }))
+		for (const v of checked) runner.start({ ...v, scope, assign: true })
+	})
+	app.on('POST', '/api/stop-all', () => runner.stopAll())
+	app.on('POST', '/api/resume-all', () => runner.resumeAll())
 	app.on('GET', '/api/reviews/:id', ({ params }) => view(editable(params.id!)))
 	app.on('POST', '/api/reviews/:id/stop', ({ params }) => runner.stop(params.id!))
 	app.on('POST', '/api/reviews/:id/resume', ({ params }) => runner.resume(params.id!))
@@ -327,7 +365,7 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 		runner,
 		stop: () => {
 			clearInterval(timer)
-			runner.stopAll()
+			runner.stopAll('The app was closed before this review started.')
 		},
 	}
 }

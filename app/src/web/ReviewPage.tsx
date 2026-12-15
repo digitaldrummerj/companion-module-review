@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react'
 import { SEVERITIES } from '../shared/types.ts'
-import type { Finding, Severity } from '../shared/types.ts'
+import type { Finding, ModuleGroup, Severity, Workspace } from '../shared/types.ts'
 import { api, useLive } from './api.ts'
 import type { ReviewView } from './api.ts'
 import { FindingCard } from './FindingCard.tsx'
+import { Reviewer } from './Reviewer.tsx'
 import { RunPanel } from './RunPanel.tsx'
 import { SubmitDialog } from './SubmitDialog.tsx'
 import { Banner, Dialog, FindingKey, Markdown, date, go, link, useAction, useTitle } from './ui.tsx'
 
 const LOOKED_AT = { tag: 'What this release changed', module: 'The whole module', both: 'The whole module, new and old problems apart' } as const
 
-function Facts({ review }: { review: ReviewView }) {
+function Facts({ review, group, user }: { review: ReviewView; group: ModuleGroup | undefined; user: string | null | undefined }) {
 	const f = review.facts
 	return (
 		<dl className="facts">
@@ -36,6 +37,14 @@ function Facts({ review }: { review: ReviewView }) {
 				<dt>{review.runStatus === 'finished' || review.runStatus === 'imported' ? 'Reviewed' : 'Started'}</dt>
 				<dd>{date(review.createdAt)}</dd>
 			</div>
+			{group && !review.delivery?.deliveredAt && !review.delivery?.settledByHand && (
+				<div>
+					<dt>Reviewer</dt>
+					<dd>
+						<Reviewer group={group} user={user} />
+					</dd>
+				</div>
+			)}
 			{f?.repoWebUrl && (
 				<div>
 					<dt>Code</dt>
@@ -100,7 +109,7 @@ function Discard({ review, onClose }: { review: ReviewView; onClose: () => void 
 	)
 }
 
-export function ReviewPage({ id }: { id: string }) {
+export function ReviewPage({ id, groups, workspace }: { id: string; groups: ModuleGroup[] | undefined; workspace: Workspace | undefined }) {
 	const { data: review, error, set } = useLive<ReviewView>(`/api/reviews/${encodeURIComponent(id)}`, (e) => e.type === 'review' && e.id === id)
 	const [tab, setTab] = useState<'findings' | 'preview'>('findings')
 	const [dialog, setDialog] = useState<'submit' | 'discard'>()
@@ -160,7 +169,7 @@ export function ReviewPage({ id }: { id: string }) {
 						)}
 					</div>
 				</div>
-				<Facts review={review} />
+				<Facts review={review} group={groups?.find((g) => g.module === review.module)} user={workspace?.user} />
 			</header>
 
 			<div className="review-columns">

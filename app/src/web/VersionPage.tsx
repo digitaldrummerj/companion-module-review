@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import type { ModuleGroup, Scope, Thread, Workspace } from '../shared/types.ts'
 import { api } from './api.ts'
+import { Reviewer } from './Reviewer.tsx'
 import { Banner, STATES, date, go, link, useAction } from './ui.tsx'
 
-const SCOPES: { id: Scope; label: string; hint: string }[] = [
+export const SCOPES: { id: Scope; label: string; hint: string }[] = [
 	{ id: 'tag', label: 'What changed', hint: 'Only what this release changed. The usual choice.' },
 	{ id: 'module', label: 'The whole module', hint: 'Everything, without telling new and old problems apart.' },
 	{ id: 'both', label: 'The whole module, old and new apart', hint: 'Everything, and each finding says whether it is new.' },
@@ -27,9 +28,12 @@ export function VersionPage({ thread, group, workspace }: { thread: Thread; grou
 					{STATES[thread.state].hint}.{thread.submittedAt && ` Submitted ${date(thread.submittedAt)}.`}
 					{thread.newModule && ' This module was never published before.'}
 				</p>
+				<div className="reviewer">
+					{group.reviewer && 'Reviewer:'} <Reviewer group={group} user={workspace?.user} />
+				</div>
 				<p className="links">
 					<a href={`https://developer.bitfocus.io/modules/companion-connection/manage/${thread.module}`} target="_blank" rel="noopener noreferrer">
-						Assign yourself in the portal
+						Open in the portal
 					</a>
 					<a href={`https://github.com/bitfocus/companion-module-${thread.module}/tree/${thread.tag}`} target="_blank" rel="noopener noreferrer">
 						Code on GitHub

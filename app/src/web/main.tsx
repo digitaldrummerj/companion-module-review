@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import type { ModuleGroup, Thread, Workspace } from '../shared/types.ts'
 import { useLive } from './api.ts'
 import { FilePage, ReviewPage } from './ReviewPage.tsx'
+import { SeveralPage } from './SeveralPage.tsx'
 import { RulesPage } from './RulesPage.tsx'
 import { SettingsPage } from './SettingsPage.tsx'
 import { Sidebar } from './Sidebar.tsx'
@@ -38,7 +39,7 @@ function nameOf([kind, a, b]: string[], groups: ModuleGroup[] | undefined): stri
 	if (kind === 'review') return 'the review'
 	if (kind === 'file' && a) return a
 	if (kind === 'version') return `${a} ${b}`
-	return kind === 'settings' ? 'settings' : 'all reviews'
+	return kind === 'settings' ? 'settings' : kind === 'several' ? 'several reviews' : 'all reviews'
 }
 
 function Page() {
@@ -56,7 +57,7 @@ function Page() {
 					<Banner kind="bad">{error}</Banner>
 				</main>
 			)
-		if (kind === 'review' && a) return <ReviewPage key={a} id={a} />
+		if (kind === 'review' && a) return <ReviewPage key={a} id={a} groups={groups} workspace={workspace} />
 		if (kind === 'file' && a && b) return <FilePage key={b} module={a} name={b} state={group?.threads.find((t) => t.files.includes(`${a}/${b}`))?.state} />
 		if (kind === 'version' && a && b) {
 			const thread = group?.threads.find((t) => t.tag === b)
@@ -71,6 +72,7 @@ function Page() {
 				</main>
 			)
 		}
+		if (kind === 'several') return <SeveralPage groups={groups} workspace={workspace} />
 		if (kind === 'settings') return <SettingsPage workspace={workspace} />
 		return <Home groups={groups} workspace={workspace} />
 	}

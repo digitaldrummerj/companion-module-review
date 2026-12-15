@@ -132,6 +132,25 @@ test('an older review that was not sent can be opened for editing, a sent one on
 	}
 })
 
+test('several reviews start only when all of them are named properly', async () => {
+	const w = await setUp()
+	try {
+		for (const versions of [
+			[
+				{ module: 'acme-box', tag: 'v1.2.0' },
+				{ module: '../x', tag: 'v1.0.0' },
+			],
+			[{ module: 'acme-box', tag: '--evil' }],
+			[{ module: 'acme-box' }],
+		])
+			assert.equal((await w.call('POST', '/api/reviews/several', { versions })).status, 400)
+		assert.equal((await w.call('GET', '/api/threads')).json.flatMap((g: { threads: object[] }) => g.threads).length, 2, 'nothing was started')
+		assert.equal((await w.call('POST', '/api/assign', { module: 'acme-box' })).status, 400, 'nobody is signed in')
+	} finally {
+		w.close()
+	}
+})
+
 test('settings and rules', async () => {
 	const w = await setUp()
 	try {

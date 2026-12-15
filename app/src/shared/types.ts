@@ -309,6 +309,10 @@ export interface ModuleGroup {
 	threads: Thread[]
 	/** Sort key for active modules: when the oldest waiting version was submitted. */
 	waitingSince: string | null
+	/** Who reviews it in the portal. null: nobody. Missing: not looked up yet. */
+	reviewer?: string | null
+	/** You are being assigned right now. */
+	assigning?: boolean
 }
 
 export interface AppSettings {

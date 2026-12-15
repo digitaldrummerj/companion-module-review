@@ -575,6 +575,105 @@ form > button[type='submit'] + .panel-hint {
 	color: var(--muted);
 }
 
+/* ── Several at once ── */
+
+.several-link {
+	margin: 0 12px 12px;
+	text-align: center;
+	font-size: var(--list);
+}
+.several-link[aria-current] {
+	background: var(--pick);
+}
+.reviewer {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.facts dd > button {
+	padding: 1px 9px;
+}
+.several {
+	padding-bottom: 0;
+}
+.several > * {
+	max-width: 50rem;
+}
+.several > * + * {
+	margin-top: 18px;
+}
+.several > .pick + .panel-hint {
+	margin-top: 8px;
+}
+.pick,
+.several-start {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 14px;
+}
+.page :is(.pick, .several-start) > * + * {
+	margin-top: 0;
+}
+.pick input {
+	width: 4.5rem;
+	margin: 0 4px;
+}
+.several-list li {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: baseline;
+	gap: 0 16px;
+	padding: 10px 0;
+	border-top: 1px solid var(--line);
+}
+.several-list h2 {
+	font-size: 1rem;
+	overflow-wrap: anywhere;
+}
+.several-reviewer {
+	font-size: var(--small);
+	color: var(--muted);
+}
+.several-list label {
+	grid-column: 1 / -1;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: 0 -8px;
+	padding: 5px 8px;
+	border-radius: 6px;
+	cursor: pointer;
+}
+.several-list label:hover {
+	background: var(--hover);
+}
+.several-list label:has(:disabled) {
+	opacity: 0.55;
+	cursor: default;
+}
+.several-list input {
+	margin: 0;
+}
+.several-start {
+	position: sticky;
+	bottom: 0;
+	padding: 14px 0 18px;
+	background: var(--page);
+	border-top: 1px solid var(--line);
+}
+.several-start > p:not(.panel-hint) {
+	margin-right: auto;
+	font-weight: 600;
+}
+.several-start .more {
+	margin-left: 12px;
+}
+.several-start :is(.panel-hint, .banner) {
+	flex-basis: 100%;
+}
+
 /* ── Review ── */
 
 .review-page {
