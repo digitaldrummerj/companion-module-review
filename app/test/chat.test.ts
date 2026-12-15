@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -81,6 +81,8 @@ test('a conversation: streams, remembers, waits its turn, and goes on after a re
 			['you: Why?', 'claude: first with review about b', 'you: And slow?', 'claude: Working'],
 		)
 		assert.equal(m[0]!.about, 'H2: Title b')
+		for (const file of readdirSync(w.paths.reviews, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.md')))
+			assert.doesNotMatch(readFileSync(join(w.paths.reviews, file), 'utf8'), /Why\?|And slow|with review about b|Working/, 'nothing that was said is in what the maintainer gets')
 		assert.equal(readFileSync(join(w.paths.data, 'reviews', id, 'module', 'src/main.ts'), 'utf8'), 'one\ntwo\nthree\n', 'reads the reviewed version, whatever the clone is on')
 
 		close()

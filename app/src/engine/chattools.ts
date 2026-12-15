@@ -51,7 +51,7 @@ const TOOLS = [
 			required: ['id', 'reason'],
 			properties: {
 				id,
-				reason: text('Why, in one sentence'),
+				reason: text('Why, in one sentence. Can become public, so nothing about who said what'),
 				remember: {
 					type: 'string',
 					enum: ['review', 'finding', 'rule'],
