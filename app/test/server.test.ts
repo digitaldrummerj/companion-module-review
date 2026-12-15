@@ -154,7 +154,8 @@ test('several reviews start only when all of them are named properly', async () 
 test('settings and rules', async () => {
 	const w = await setUp()
 	try {
-		assert.equal((await w.call('PUT', '/api/settings', { parallelCalls: 99, model: 'opus' })).json.parallelCalls, 8)
+		assert.equal((await w.call('PUT', '/api/settings', { parallelReviews: 99, model: 'opus', effort: 'high' })).json.parallelReviews, 10)
+		assert.equal((await w.call('PUT', '/api/settings', { effort: 'enormous' })).status, 400)
 		assert.equal((await w.call('PUT', '/api/settings', { model: '--evil flag' })).status, 400)
 		await w.call('PUT', '/api/rules', { rule: 'template/license', setting: { severity: 'low', reason: 'x' } })
 		const rules = (await w.call('GET', '/api/rules?module=acme-box')).json.rules

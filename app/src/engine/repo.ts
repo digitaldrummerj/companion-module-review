@@ -1,5 +1,5 @@
 // The local copy of a module. It's only for reading and building; nothing is ever committed or pushed from it.
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { SAFE_GIT, moduleGit, run, runOk } from './command.ts'
 import type { CommandOptions } from './command.ts'
@@ -11,7 +11,10 @@ import type { CodeLocation, Evidence } from '../shared/types.ts'
  */
 const NO_LINKS = ['-c', 'core.symlinks=false']
 
-export async function checkoutModule(modulesDir: string, module: string, tag: string, options: CommandOptions, url = `https://github.com/bitfocus/companion-module-${module}`): Promise<string> {
+const repoOf = (module: string) => `https://github.com/bitfocus/companion-module-${module}`
+
+/** Clones the module, or gets what's new. Leaves the files of an existing clone as they are. */
+async function fetchModule(modulesDir: string, module: string, options: CommandOptions, url: string): Promise<string> {
 	const dir = join(modulesDir, `companion-module-${module}`)
 	if (!existsSync(dir)) {
 		mkdirSync(modulesDir, { recursive: true })
@@ -20,6 +23,11 @@ export async function checkoutModule(modulesDir: string, module: string, tag: st
 		// A moved tag (a version submitted again) has to replace the old one.
 		await moduleGit(dir, ['fetch', '--tags', '--force', '--quiet', 'origin'], options)
 	}
+	return dir
+}
+
+export async function checkoutModule(modulesDir: string, module: string, tag: string, options: CommandOptions, url = repoOf(module)): Promise<string> {
+	const dir = await fetchModule(modulesDir, module, options, url)
 	const commit = (
 		await moduleGit(dir, ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`], options).catch(() => {
 			throw new Error(`The module's repository has no tag ${tag}`)
@@ -33,6 +41,28 @@ export async function checkoutModule(modulesDir: string, module: string, tag: st
 const commitOf = async (dir: string, ref: string): Promise<string | undefined> => {
 	const r = await run('git', ['-C', dir, ...SAFE_GIT, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
 	return r.code === 0 ? r.stdout.trim() : undefined
+}
+
+/**
+ * A copy of the files at one commit (or tag), without git data. The clone stays as it is: a review of
+ * another version may be using it.
+ */
+export async function copyVersion(modulesDir: string, module: string, ref: string, to: string, options: CommandOptions = {}, url = repoOf(module)): Promise<void> {
+	if (existsSync(to)) return
+	const clone = join(modulesDir, `companion-module-${module}`)
+	const has = async () => existsSync(clone) && (await commitOf(clone, ref))
+	if (!(await has())) await fetchModule(modulesDir, module, options, url)
+	const commit = await has()
+	if (!commit) throw new Error(`The module's repository no longer has ${ref}`)
+	const half = `${to}.part`
+	rmSync(half, { recursive: true, force: true })
+	mkdirSync(half, { recursive: true })
+	// An index of its own, so the clone's stays untouched.
+	const own = { ...options, env: { ...(options.env ?? process.env), GIT_INDEX_FILE: `${half}.index` } }
+	await moduleGit(clone, ['read-tree', commit], own)
+	await moduleGit(clone, ['-c', 'core.symlinks=false', 'checkout-index', '--all', '--force', `--prefix=${half}/`], own)
+	rmSync(`${half}.index`, { force: true })
+	renameSync(half, to)
 }
 
 /** Where the last published version's tag points in the local copy, before fetching. */

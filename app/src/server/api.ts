@@ -1,12 +1,13 @@
-import { readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { Assigner } from '../engine/assign.ts'
+import { Chats } from '../engine/chat.ts'
 import { commitAndPush, isWaitingForPortal, planSubmit, refreshDelivery, repoWebUrl } from '../engine/delivery.ts'
 import { addDismissal, addFinding, confirmFinding, dropFinding, editAssumption, moveFinding, patchFinding, resetFinding, restoreFinding, setRule } from '../engine/edits.ts'
 import type { FindingPatch } from '../engine/edits.ts'
 import { git, run } from '../engine/command.ts'
 import { findingIds, isApproved, parseReview, renderReview } from '../engine/markdown.ts'
-import { fetchQueue, githubUser, loadQueue, saveQueue } from '../engine/portal.ts'
+import { fetchQueue, fetchVersions, githubUser, loadQueue, newestVersion, saveQueue } from '../engine/portal.ts'
 import type { Queue } from '../engine/portal.ts'
 import { discardReview, hash, loadReviewFile, writeReviewFile } from '../engine/reviewfile.ts'
 import { loadGroups, loadRules, loadSettings, resolveRules } from '../engine/rules.ts'
@@ -17,10 +18,10 @@ import { changeTracker, listReviewFiles, readTracker, withRow } from '../engine/
 import type { ReviewFile } from '../engine/tracker.ts'
 import { assertModuleName, assertTag } from '../engine/workspace.ts'
 import type { Paths } from '../engine/workspace.ts'
-import { DEFAULT_SETTINGS, isSeverity } from '../shared/types.ts'
-import type { AppSettings, PlanUsage, Review, RuleSetting, Scope, Severity, Workspace } from '../shared/types.ts'
+import { DEFAULT_SETTINGS, EFFORTS, MOST_REVIEWS, isSeverity } from '../shared/types.ts'
+import type { AppSettings, PlanUsage, Review, RuleSetting, Scope, Severity, Verdict, Workspace } from '../shared/types.ts'
 import { checkSetup } from './doctor.ts'
-import { HttpError } from './http.ts'
+import { HttpError, NO_ANSWER } from './http.ts'
 import type { App } from './http.ts'
 
 const QUEUE_MINUTES = 15
@@ -78,6 +79,7 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 			queue = await fetchQueue()
 			queueError = null
 			saveQueue(paths.data, queue)
+			assigner.forgetOthers(queue.entries.map((e) => e.module))
 		} catch (e) {
 			queueError = (e as Error).message
 		}
@@ -85,22 +87,53 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 		app.send({ type: 'workspace' })
 	}
 
-	const verdicts = new Map<string, { time: number; verdict: 'approved' | 'changes' | null }>()
+	const verdicts = new Map<string, { time: number; verdict: Verdict | null }>()
 	const verdictOf = (f: ReviewFile) => {
 		const full = join(paths.reviews, f.path)
 		const time = statSync(full).mtimeMs
 		const known = verdicts.get(f.path)
 		if (known?.time === time) return known.verdict
 		const m = /^## .*Verdict.*$[\s\S]{0,200}/im.exec(readFileSync(full, 'utf8'))?.[0]
-		const verdict = !m ? null : m.includes('✅') ? 'approved' : m.includes('❌') ? 'changes' : null
+		const heading = m?.split('\n')[0] ?? ''
+		const verdict = !m ? null : m.includes('✅') || /verdict:\W*approved/i.test(heading) ? 'approved' : m.includes('❌') || /verdict:\W*changes? re(quired|quested)/i.test(heading) ? 'changes' : null
 		verdicts.set(f.path, { time, verdict })
 		return verdict
+	}
+
+	// Some older reviews don't say how they ended. The portal does, and that no longer changes.
+	const outcomesFile = join(paths.data, 'cache', 'outcomes.json')
+	const outcomes = readJson<Record<string, string>>(outcomesFile) ?? {}
+	const OUTCOMES: Record<string, Verdict> = { APPROVED: 'approved', REJECTED: 'changes', WITHDRAWN: 'withdrawn' }
+	const outcomeOf = (module: string, tag: string) => OUTCOMES[outcomes[`${module}@${tag}`] ?? ''] ?? null
+	const groupsNow = () =>
+		buildGroups({
+			queue,
+			tracker: readTracker(paths.tracker),
+			files: listReviewFiles(paths.reviews),
+			reviews: store.all(),
+			verdictOf,
+			outcomeOf,
+			takenBy: (module) => assigner.takenBy(module, user),
+			answering: (id) => chats.answering(id),
+		})
+	const lookUpOutcomes = async () => {
+		const unknown = groupsNow()
+			.flatMap((g) => g.threads)
+			.filter((t) => t.state === 'settled' && !t.verdict && !(`${t.module}@${t.tag}` in outcomes))
+		for (const t of unknown) {
+			const versions = await fetchVersions(t.module)
+			outcomes[`${t.module}@${t.tag}`] = newestVersion(versions, t.tag)?.status ?? 'UNKNOWN'
+		}
+		if (unknown.length === 0) return
+		writeFileSafely(outcomesFile, JSON.stringify(outcomes, null, '\t'))
+		app.send({ type: 'threads' })
 	}
 
 	app.on('GET', '/api/workspace', async (): Promise<Workspace> => {
 		await whoAmI()
 		return {
 			root: paths.root,
+			platform: process.platform,
 			branch: (await git(paths.root, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim(),
 			user: user ?? null,
 			repoUrl: await repoWebUrl(paths.root),
@@ -111,14 +144,23 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 		}
 	})
 	app.on('GET', '/api/threads', () =>
-		buildGroups({ queue, tracker: readTracker(paths.tracker), files: listReviewFiles(paths.reviews), reviews: store.all(), verdictOf }).map((g) => ({
+		groupsNow().map((g) => ({
 			...g,
-			reviewer: assigner.reviewer(g.module),
+			reviewer: assigner.takenBy(g.module, user) ?? assigner.reviewer(g.module),
 			assigning: assigner.busy.has(g.module),
 		})),
 	)
 	app.on('POST', '/api/queue/refresh', refreshQueue)
 	app.on('GET', '/api/setup', () => checkSetup(paths))
+	/** On the computer the app runs on, which may not be the one that shows the page. */
+	app.on('POST', '/api/open-folder', async ({ body }) => {
+		const folder = { root: paths.root, reviews: paths.reviews, rules: paths.rules, modules: paths.modules }[str(body.folder, 'folder')]
+		if (!folder || !existsSync(folder)) throw new HttpError(404, "This folder doesn't exist yet")
+		const command = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open'
+		const r = await run(command, [folder], { timeoutMs: 15_000 })
+		// Explorer says 1 also when it worked.
+		if (r.code !== 0 && process.platform !== 'win32') throw new HttpError(500, r.output.trim() || "The folder couldn't be opened")
+	})
 	app.on('POST', '/api/templates/update', async () => {
 		if (runner.running > 0) throw new HttpError(409, 'Wait until the running reviews are done. They compare with the templates.')
 		const r = await run('pwsh', ['-NoProfile', '-File', join(paths.scripts, 'update-templates.ps1')], {
@@ -135,11 +177,10 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 			if (typeof body[key] !== typeof DEFAULT_SETTINGS[key]) throw new HttpError(400, `${key} has the wrong type`)
 			Object.assign(next, { [key]: body[key] })
 		}
-		next.parallelCalls = Math.min(8, Math.max(1, Math.round(next.parallelCalls)))
-		next.parallelReviews = Math.min(4, Math.max(1, Math.round(next.parallelReviews)))
-		next.minutesPerCall = Math.min(60, Math.max(2, Math.round(next.minutesPerCall)))
+		next.parallelReviews = Math.min(MOST_REVIEWS, Math.max(1, Math.round(next.parallelReviews)))
 		if (!['tag', 'module', 'both'].includes(next.defaultScope)) throw new HttpError(400, 'Unknown scope')
-		for (const m of [next.model, next.verifyModel]) if (m && !/^[\w.[\]-]+$/.test(m)) throw new HttpError(400, `"${m}" is not a model name`)
+		if (next.model && !/^\w[\w.[\]-]*$/.test(next.model)) throw new HttpError(400, `"${next.model}" is not a model name`)
+		if (next.effort && !EFFORTS.includes(next.effort)) throw new HttpError(400, 'Unknown effort level')
 		settings = next
 		writeFileSafely(settingsFile, JSON.stringify(settings, null, '\t'))
 		app.send({ type: 'workspace' })
@@ -172,7 +213,7 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 	app.on('POST', '/api/reviews', ({ body }) => {
 		const scope = (body.scope ?? settings.defaultScope) as Scope
 		if (!['tag', 'module', 'both'].includes(scope)) throw new HttpError(400, 'Unknown scope')
-		return view(runner.start({ module: str(body.module, 'module'), tag: str(body.tag, 'tag'), scope }))
+		return view(runner.start({ module: str(body.module, 'module'), tag: str(body.tag, 'tag'), scope, assign: true }))
 	})
 	/** Several at once. Each one first makes you the reviewer. */
 	app.on('POST', '/api/reviews/several', ({ body }) => {
@@ -186,10 +227,11 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 	app.on('POST', '/api/resume-all', () => runner.resumeAll())
 	app.on('GET', '/api/reviews/:id', ({ params }) => view(editable(params.id!)))
 	app.on('POST', '/api/reviews/:id/stop', ({ params }) => runner.stop(params.id!))
-	app.on('POST', '/api/reviews/:id/resume', ({ params }) => runner.resume(params.id!))
+	app.on('POST', '/api/reviews/:id/resume', ({ params, body }) => runner.resume(params.id!, body.assigned === true))
 	app.on('POST', '/api/reviews/:id/discard', async ({ params }) => {
 		const r = editable(params.id!)
 		if (r.runStatus === 'running' || r.runStatus === 'queued') throw new HttpError(409, 'Stop the review first')
+		if (chats.answering(r.id)) throw new HttpError(409, 'Claude is still answering you. Stop that first')
 		await discardReview(paths, store, r.id)
 	})
 	app.on('GET', '/api/reviews/:id/markdown', ({ params }) => ({ markdown: renderReview(editable(params.id!)) }))
@@ -209,26 +251,56 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 		})
 		return { review, uid }
 	})
-	app.on('POST', '/api/reviews/:id/findings/:uid/drop', ({ params, body }) => {
-		const review = editable(params.id!)
-		const f = review.findings.find((x) => x.uid === params.uid)
+	/** remember: "finding" also keeps it away from later versions, "rule" turns its rule off for the module. */
+	const dropAndRemember = (id: string, uid: string, reason: string, remember: string) => {
+		const review = editable(id)
+		const f = review.findings.find((x) => x.uid === uid)
 		if (!f) throw new HttpError(404, 'This finding is gone')
-		const reason = typeof body.reason === 'string' ? body.reason.trim() : ''
-		if (body.remember === 'finding') {
+		if (remember === 'finding') {
 			addDismissal(paths.rules, review.module, { rule: f.ruleId, about: f.title, ...(reason ? { reason } : {}), date: new Date().toISOString().slice(0, 10) })
-		} else if (body.remember === 'rule') {
+		} else if (remember === 'rule') {
 			setRule(paths.rules, review.module, f.ruleId, { severity: 'off', reason: reason || undefined })
 		}
 		return edit(review.id, (r) => {
-			const also = body.remember === 'rule' ? r.findings.filter((x) => x.ruleId === f.ruleId && x.status === 'open') : []
-			for (const x of new Set([f.uid, ...also.map((y) => y.uid)])) dropFinding(r, x, reason || (body.remember === 'rule' ? `Rule turned off for ${r.module}` : ''))
+			const also = remember === 'rule' ? r.findings.filter((x) => x.ruleId === f.ruleId && x.status === 'open') : []
+			for (const x of new Set([f.uid, ...also.map((y) => y.uid)])) dropFinding(r, x, reason || (remember === 'rule' ? `Rule turned off for ${r.module}` : ''))
 		})
-	})
+	}
+	app.on('POST', '/api/reviews/:id/findings/:uid/drop', ({ params, body }) =>
+		dropAndRemember(params.id!, params.uid!, typeof body.reason === 'string' ? body.reason.trim() : '', String(body.remember ?? 'review')),
+	)
 	app.on('POST', '/api/reviews/:id/findings/:uid/restore', ({ params }) => edit(params.id!, (r) => restoreFinding(r, params.uid!)))
 	app.on('POST', '/api/reviews/:id/findings/:uid/reset', ({ params }) => edit(params.id!, (r) => resetFinding(r, params.uid!)))
 	app.on('POST', '/api/reviews/:id/findings/:uid/confirm', ({ params }) => edit(params.id!, (r) => confirmFinding(r, params.uid!)))
 	app.on('POST', '/api/reviews/:id/findings/:uid/move', ({ params, body }) => edit(params.id!, (r) => moveFinding(r, params.uid!, body.by === -1 ? -1 : 1)))
 	app.on('PATCH', '/api/reviews/:id/assumptions/:uid', ({ params, body }) => edit(params.id!, (r) => editAssumption(r, params.uid!, body)))
+
+	// ── Conversation ───────────────────────────────────────────────────────────
+
+	const chats = new Chats({
+		paths,
+		store,
+		settings: () => settings,
+		edit: (id, change) => void edit(id, change),
+		drop: (id, uid, reason, remember) => void dropAndRemember(id, uid, reason, remember),
+		onChange: (id) => app.send({ type: 'chat', id }),
+		onState: () => app.send({ type: 'threads' }),
+		onUsage,
+		port: options.port ?? 0,
+		claudeCommand: options.claudeCommand,
+	})
+	app.on('GET', '/api/reviews/:id/chat', ({ params }) => chats.messages(editable(params.id!).id))
+	app.on('POST', '/api/reviews/:id/chat', ({ params, body }) => {
+		chats.send(editable(params.id!).id, str(body.text, 'text'), typeof body.about === 'string' ? body.about : undefined)
+		return chats.messages(params.id!)
+	})
+	app.on('POST', '/api/reviews/:id/chat/stop', ({ params }) => chats.stop(params.id!))
+	app.on('POST', '/api/reviews/:id/chat/:message/remove', ({ params }) => {
+		chats.remove(editable(params.id!).id, params.message!)
+		return chats.messages(params.id!)
+	})
+	/** Claude calls this one, during an answer. */
+	app.on('POST', '/api/reviews/:id/tools', async ({ params, body }) => (await chats.tool(editable(params.id!).id, body)) ?? NO_ANSWER)
 
 	// ── Older reviews ──────────────────────────────────────────────────────────
 
@@ -345,6 +417,8 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 	const tick = async () => {
 		if (options.offline) return
 		if (age(queue?.fetchedAt) > QUEUE_MINUTES * 60_000) await refreshQueue()
+		await whoAmI()
+		await lookUpOutcomes().catch(() => {})
 		for (const r of store.all()) {
 			// After a day, someone has to look anyway.
 			if (!isWaitingForPortal(r.delivery) || age(r.delivery!.pushedAt) > 24 * 3600_000) continue
@@ -366,6 +440,7 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 		stop: () => {
 			clearInterval(timer)
 			runner.stopAll('The app was closed before this review started.')
+			chats.stopAll()
 		},
 	}
 }

@@ -19,6 +19,8 @@ export interface Request {
 }
 
 type Handler = (request: Request) => unknown
+/** For a handler that has nothing to say. */
+export const NO_ANSWER = Symbol('no answer')
 interface Route {
 	method: string
 	pattern: RegExp
@@ -82,8 +84,10 @@ export class App {
 				if (!m) continue
 				const params = Object.fromEntries(route.names.map((n, i) => [n, decodeURIComponent(m[i + 1]!)]))
 				const result = await route.handler({ params, query: url.searchParams, body: req.method === 'GET' ? {} : await readBody(req) })
+				if (result === NO_ANSWER) return void res.writeHead(202).end()
 				return json(res, 200, result ?? {})
 			}
+			if (this.routes.some((r) => r.pattern.test(url.pathname))) throw new HttpError(405, 'Not possible here')
 			throw new HttpError(404, 'Not found')
 		} catch (e) {
 			if (res.headersSent) res.end()

@@ -5,8 +5,36 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 let prompt = ''
+const args = process.argv.slice(2)
+const arg = (name) => args[args.indexOf(name) + 1]
 for await (const chunk of process.stdin) prompt += chunk
 const dir = process.env.FAKE_CLAUDE_DIR
+if (args.includes('--include-partial-messages')) {
+	// A conversation. answer.mjs exports chat({ prompt, goOn, tool }), which yields pieces of text.
+	const print = (o) => console.log(JSON.stringify(o))
+	const url = JSON.parse(arg('--mcp-config')).mcpServers.review.url
+	const tool = async (name, input) => {
+		print({ type: 'assistant', message: { content: [{ type: 'tool_use', name: `mcp__review__${name}`, input }] } })
+		const r = await fetch(url, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } }) })
+		const { result } = await r.json()
+		return `${result.isError ? 'ERROR ' : ''}${result.content[0].text}`
+	}
+	const { chat } = await import(pathToFileURL(join(dir, 'answer.mjs')).href)
+	const goOn = args.includes('--resume')
+	appendFileSync(join(dir, 'calls.log'), `chat ${goOn ? 'goes on' : 'starts'} ${arg(goOn ? '--resume' : '--session-id')}\n`)
+	let text = ''
+	for await (const piece of chat({ prompt, goOn, tool })) {
+		if (piece.error) {
+			print({ type: 'result', subtype: 'error', is_error: true, result: piece.error })
+			process.exit(1)
+		}
+		text += piece
+		print({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: piece } } })
+	}
+	print({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+	print({ type: 'result', subtype: 'success', is_error: false, result: text })
+	process.exit(0)
+}
 const kind = /^Make \S+ the reviewer/.test(prompt)
 	? 'assign'
 	: /^Read who reviews/.test(prompt)
