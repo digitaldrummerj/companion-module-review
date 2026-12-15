@@ -1,7 +1,28 @@
 import { useEffect, useState } from 'react'
+import { MOST_REVIEWS } from '../shared/types.ts'
 import type { AppSettings, DoctorCheck, Workspace } from '../shared/types.ts'
 import { api } from './api.ts'
 import { Banner, Markdown, useAction, useTitle } from './ui.tsx'
+
+const MODELS = [
+	{ id: '', label: 'Recommended: the default of your Claude plan' },
+	{ id: 'opus', label: 'Opus: the most thorough' },
+	{ id: 'sonnet', label: 'Sonnet: faster, and uses less of your plan' },
+]
+const EFFORTS: { id: AppSettings['effort']; label: string }[] = [
+	{ id: '', label: "Recommended: the model's own default" },
+	{ id: 'low', label: 'Low: quick, may miss things' },
+	{ id: 'medium', label: 'Medium' },
+	{ id: 'high', label: 'High' },
+	{ id: 'xhigh', label: 'Extra high' },
+	{ id: 'max', label: 'Max: thinks longest, and uses the most of your plan' },
+]
+const PLACES = [
+	['root', 'Everything', ''],
+	['reviews', 'Review files', '/reviews'],
+	['rules', 'Rules', '/rules'],
+	['modules', 'Code of the modules', '/.review-data/modules'],
+] as const
 
 export function SettingsPage({ workspace }: { workspace: Workspace | undefined }) {
 	const [checks, setChecks] = useState<DoctorCheck[]>()
@@ -10,6 +31,7 @@ export function SettingsPage({ workspace }: { workspace: Workspace | undefined }
 	const look = useAction()
 	const save = useAction()
 	const templates = useAction()
+	const open = useAction()
 	const check = () => look.run(async () => setChecks(await api.get<DoctorCheck[]>('/api/setup')))
 	useTitle('Settings')
 	useEffect(() => {
@@ -18,19 +40,99 @@ export function SettingsPage({ workspace }: { workspace: Workspace | undefined }
 	}, [])
 	const s = form ?? workspace?.settings
 	const change = (patch: Partial<AppSettings>) => s && setForm({ ...s, ...patch })
-	const number = (key: 'parallelCalls' | 'parallelReviews' | 'minutesPerCall', label: string, hint: string, max: number) =>
-		s && (
-			<label className="field">
-				{label}
-				<input type="number" min={1} max={max} value={s[key]} onChange={(e) => change({ [key]: Number(e.target.value) })} />
-				<small>{hint}</small>
-			</label>
-		)
+	const files = workspace?.platform === 'darwin' ? 'Finder' : workspace?.platform === 'win32' ? 'Explorer' : 'the file manager'
 	return (
 		<main className="page narrow">
 			<header className="page-head">
 				<h1>Settings</h1>
 			</header>
+			{s && (
+				<form
+					onSubmit={(e) => {
+						e.preventDefault()
+						save.run(async () => {
+							await api.put('/api/settings', s)
+							setForm(undefined)
+						})
+					}}
+				>
+					<h2>Reviews</h2>
+					<p>Leave model and effort on Recommended to start with. Reviews miss things? Pick a higher effort. You reach your plan limit too often? Pick Sonnet, or a lower effort.</p>
+					<label className="field">
+						Model
+						<select value={s.model} onChange={(e) => change({ model: e.target.value })}>
+							{!MODELS.some((m) => m.id === s.model) && <option value={s.model}>{s.model}</option>}
+							{MODELS.map((m) => (
+								<option key={m.id} value={m.id}>
+									{m.label}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className="field">
+						Effort
+						<select value={s.effort} onChange={(e) => change({ effort: e.target.value as AppSettings['effort'] })}>
+							{EFFORTS.map((x) => (
+								<option key={x.id} value={x.id}>
+									{x.label}
+								</option>
+							))}
+						</select>
+						<small>How long Claude thinks before it answers.</small>
+					</label>
+					<label className="field">
+						Reviews at the same time
+						<input type="number" min={1} max={MOST_REVIEWS} value={s.parallelReviews} onChange={(e) => change({ parallelReviews: Number(e.target.value) })} />
+						<small>Up to {MOST_REVIEWS}. The others wait their turn.</small>
+					</label>
+					<label className="check">
+						<input type="checkbox" checked={s.runBuild} onChange={(e) => change({ runBuild: e.target.checked })} />
+						<span>
+							<b>Install, build and test each module</b>
+							<small>
+								Finds modules that don't build or whose tests fail. It runs the module's code on this computer
+								{workspace?.platform === 'darwin' ? ', shut off from your files and passwords.' : '.'}
+							</small>
+						</span>
+					</label>
+					{save.error && <Banner kind="bad">{save.error}</Banner>}
+					<button type="submit" className="primary" disabled={!form || save.busy}>
+						{form ? 'Save' : 'Saved'}
+					</button>
+				</form>
+			)}
+			{workspace && (
+				<section>
+					<h2>Where things are</h2>
+					<ul className="places">
+						{PLACES.map(([id, name, path]) => (
+							<li key={id}>
+								<div>
+									<b>{name}</b>
+									<small>
+										{workspace.root}
+										{path}
+									</small>
+								</div>
+								<button type="button" disabled={open.busy} onClick={() => open.run(() => api.post('/api/open-folder', { folder: id }))}>
+									Open in {files}
+								</button>
+							</li>
+						))}
+					</ul>
+					{open.error && <Banner kind="bad">{open.error}</Banner>}
+					<dl className="facts">
+						<div>
+							<dt>Branch</dt>
+							<dd>{workspace.branch || 'Unknown'}</dd>
+						</div>
+						<div>
+							<dt>GitHub</dt>
+							<dd>{workspace.user ?? 'Not signed in'}</dd>
+						</div>
+					</dl>
+				</section>
+			)}
 			<section>
 				<h2>This computer</h2>
 				{look.error && <Banner kind="bad">{look.error}</Banner>}
@@ -57,64 +159,6 @@ export function SettingsPage({ workspace }: { workspace: Workspace | undefined }
 				{templates.error && <Banner kind="bad">{templates.error}</Banner>}
 				{updated && <pre className="message">{updated}</pre>}
 			</section>
-			{s && (
-				<form
-					onSubmit={(e) => {
-						e.preventDefault()
-						save.run(async () => {
-							await api.put('/api/settings', s)
-							setForm(undefined)
-						})
-					}}
-				>
-					<h2>Reviews</h2>
-					<label className="field">
-						Model
-						<input value={s.model} onChange={(e) => change({ model: e.target.value })} placeholder="Your Claude default" />
-						<small>For example opus or sonnet.</small>
-					</label>
-					<label className="field">
-						Model for the second check
-						<input value={s.verifyModel} onChange={(e) => change({ verifyModel: e.target.value })} placeholder="Same model" />
-					</label>
-					{number('parallelCalls', 'Claude calls at the same time', 'More is faster and reaches your plan limit sooner.', 8)}
-					{number('parallelReviews', 'Reviews at the same time', 'The others wait.', 4)}
-					{number('minutesPerCall', 'Minutes before a call is given up', 'A review can be resumed after that.', 60)}
-					<label className="check">
-						<input type="checkbox" checked={s.runBuild} onChange={(e) => change({ runBuild: e.target.checked })} />
-						<span>
-							<b>Install, build and test each module</b>
-							<small>
-								Finds modules that don't build or whose tests fail. It runs the module's code on this computer
-								{navigator.platform.startsWith('Mac') ? ', shut off from your files and passwords.' : '.'}
-							</small>
-						</span>
-					</label>
-					{save.error && <Banner kind="bad">{save.error}</Banner>}
-					<button type="submit" className="primary" disabled={!form || save.busy}>
-						{form ? 'Save' : 'Saved'}
-					</button>
-				</form>
-			)}
-			{workspace && (
-				<section>
-					<h2>Where things are</h2>
-					<dl className="facts">
-						<div>
-							<dt>Folder</dt>
-							<dd>{workspace.root}</dd>
-						</div>
-						<div>
-							<dt>Branch</dt>
-							<dd>{workspace.branch || 'Unknown'}</dd>
-						</div>
-						<div>
-							<dt>GitHub</dt>
-							<dd>{workspace.user ?? 'Not signed in'}</dd>
-						</div>
-					</dl>
-				</section>
-			)}
 		</main>
 	)
 }

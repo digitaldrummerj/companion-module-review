@@ -4,7 +4,7 @@ import type { Finding, Severity } from '../shared/types.ts'
 import { api } from './api.ts'
 import type { ReviewView } from './api.ts'
 import { EditText } from './EditText.tsx'
-import { Banner, Dialog, FindingKey, link, useAction } from './ui.tsx'
+import { Banner, Dialog, FindingKey, Markdown, link, useAction } from './ui.tsx'
 
 const CLASSIFICATION = { new: 'New', regression: 'Worked before', 'pre-existing': 'Was there before' } as const
 
@@ -92,7 +92,19 @@ function DropDialog({ finding, review, onClose, onDone }: { finding: Finding; re
 	)
 }
 
-export function FindingCard({ finding: f, review, onChange, onUndo }: { finding: Finding; review: ReviewView; onChange: (r: ReviewView) => void; onUndo: (f: Finding) => void }) {
+export function FindingCard({
+	finding: f,
+	review,
+	onChange,
+	onUndo,
+	onAsk,
+}: {
+	finding: Finding
+	review: ReviewView
+	onChange: (r: ReviewView) => void
+	onUndo: (f: Finding) => void
+	onAsk: (uid: string) => void
+}) {
 	const id = review.ids[f.uid]
 	const info = severityInfo(f.severity)
 	const [open, setOpen] = useState(info.blocking || f.title === 'New finding')
@@ -154,6 +166,9 @@ export function FindingCard({ finding: f, review, onChange, onUndo }: { finding:
 					<button type="button" onClick={() => setDropping(true)}>
 						Drop
 					</button>
+					<button type="button" onClick={() => onAsk(f.uid)}>
+						Ask
+					</button>
 					<div className="menu" ref={menuRef}>
 						<button type="button" className="quiet" aria-haspopup="true" aria-expanded={menu} aria-label="More" onClick={() => setMenu(!menu)}>
 							⋯
@@ -183,7 +198,7 @@ export function FindingCard({ finding: f, review, onChange, onUndo }: { finding:
 			{f.status === 'open' && info.blocking && (f.verification === 'uncertain' || f.verification === 'failed') && (
 				<div className="check-me">
 					<p>
-						<b>Needs your check.</b> {f.verificationReason}
+						<b>Needs your check.</b> <Markdown text={f.verificationReason ?? ''} inline />
 					</p>
 					<button type="button" onClick={() => post('confirm')} disabled={action.busy}>
 						I checked it, keep it

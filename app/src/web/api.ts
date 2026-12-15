@@ -33,7 +33,7 @@ export const api = {
 
 // ── Live updates ─────────────────────────────────────────────────────────────
 
-export type LiveEvent = { type: 'review' | 'removed'; id: string } | { type: 'threads' | 'workspace' | 'rules' }
+export type LiveEvent = { type: 'review' | 'removed' | 'chat'; id: string } | { type: 'threads' | 'workspace' | 'rules' }
 type Listener = (event: LiveEvent | { type: 'connected' }) => void
 
 const listeners = new Set<Listener>()
@@ -73,8 +73,8 @@ export function useConnected(): boolean {
 }
 
 /** Loads something and loads it again when a matching change comes in, a few times a second at most. */
-export function useLive<T>(path: string | null, matches: (e: LiveEvent) => boolean): { data: T | undefined; error: string | undefined; reload: () => void; set: (data: T) => void } {
-	const [state, setState] = useState<{ path: string | null; data?: T; error?: string }>({ path })
+export function useLive<T>(path: string | null, matches: (e: LiveEvent) => boolean): { data: T | undefined; error: string | undefined; gone: boolean; reload: () => void; set: (data: T) => void } {
+	const [state, setState] = useState<{ path: string | null; data?: T; error?: string; gone?: boolean }>({ path })
 	const latest = useRef(0)
 	const match = useRef(matches)
 	match.current = matches
@@ -83,7 +83,7 @@ export function useLive<T>(path: string | null, matches: (e: LiveEvent) => boole
 		const turn = ++latest.current
 		api.get<T>(path).then(
 			(data) => turn === latest.current && setState({ path, data }),
-			(e: Error) => turn === latest.current && setState((s) => ({ path, data: s.path === path ? s.data : undefined, error: e.message })),
+			(e: Error) => turn === latest.current && setState((s) => ({ path, data: s.path === path ? s.data : undefined, error: e.message, gone: e instanceof ApiError && e.status === 404 })),
 		)
 	}, [path])
 	useEffect(() => {
@@ -110,6 +110,6 @@ export function useLive<T>(path: string | null, matches: (e: LiveEvent) => boole
 		},
 		[path],
 	)
-	const current = state.path === path ? state : { data: undefined, error: undefined }
-	return { data: current.data, error: current.error, reload, set }
+	const current = state.path === path ? state : { data: undefined, error: undefined, gone: false }
+	return { data: current.data, error: current.error, gone: current.gone ?? false, reload, set }
 }

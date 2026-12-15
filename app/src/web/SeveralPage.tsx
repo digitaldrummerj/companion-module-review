@@ -24,13 +24,13 @@ export function SeveralPage({ groups, workspace }: { groups: ModuleGroup[] | und
 	const threads = groups.flatMap((g) => g.threads)
 	const count = (...states: string[]) => threads.filter((t) => states.includes(t.state)).length
 	const [running, queued, stopped] = [count('running'), count('queued'), count('stopped')]
+	const notAssigned = threads.filter((t) => t.notAssigned).length
 	const modules = groups
 		// Oldest first, also within a module.
 		.map((g) => ({ ...g, waiting: g.threads.filter((t) => t.state === 'to-review' || t.state === 'resubmitted').reverse() }))
 		.filter((g) => g.waiting.length > 0)
 		.sort((a, b) => a.waiting[0]!.submittedAt!.localeCompare(b.waiting[0]!.submittedAt!))
-	const taken = (g: ModuleGroup) => !!g.reviewer && g.reviewer.toLowerCase() !== user?.toLowerCase()
-	const chosen = modules.flatMap((g) => (taken(g) ? [] : g.waiting.filter((t) => picked.has(keyOf(t)))))
+	const chosen = modules.flatMap((g) => g.waiting.filter((t) => picked.has(keyOf(t))))
 	const chosenModules = new Set(chosen.map((t) => t.module)).size
 
 	const pickOldest = () =>
@@ -53,19 +53,21 @@ export function SeveralPage({ groups, workspace }: { groups: ModuleGroup[] | und
 				<h1>Review several</h1>
 				<p>Tick versions, or let the app pick the oldest modules that nobody reviews yet.</p>
 			</header>
-			{(running + queued > 0 || stopped > 0) && (
-				<Banner kind="info">
-					{running + queued > 0 && `${running} running, ${queued} waiting. `}
+			{running + queued + stopped + notAssigned > 0 && (
+				<Banner kind={notAssigned > 0 ? 'bad' : 'info'}>
+					{running > 0 && `${running} running. `}
+					{queued > 0 && `${queued} waiting. `}
 					{stopped > 0 && `${stopped} stopped. `}
+					{notAssigned > 0 && `${several(notAssigned, 'review')} didn't start, because you couldn't be made the reviewer. `}
 					<span className="banner-actions">
 						{running + queued > 0 && (
 							<button type="button" disabled={all.busy} onClick={() => all.run(() => api.post('/api/stop-all'))}>
 								Stop all
 							</button>
 						)}
-						{stopped > 0 && (
+						{stopped + notAssigned > 0 && (
 							<button type="button" disabled={all.busy} onClick={() => all.run(() => api.post('/api/resume-all'))}>
-								Resume {stopped === 1 ? 'it' : `all ${stopped}`}
+								{stopped === 0 ? 'Try again' : 'Resume all'}
 							</button>
 						)}
 					</span>
@@ -98,7 +100,7 @@ export function SeveralPage({ groups, workspace }: { groups: ModuleGroup[] | und
 							<span className="several-reviewer">{g.assigning ? 'Assigning you…' : g.reviewer === null ? 'No reviewer' : reviewerName(g.reviewer, user)}</span>
 							{g.waiting.map((t) => (
 								<label key={t.tag}>
-									<input type="checkbox" checked={picked.has(keyOf(t)) && !taken(g)} disabled={taken(g)} onChange={() => toggle(t)} />
+									<input type="checkbox" checked={picked.has(keyOf(t))} onChange={() => toggle(t)} />
 									<span className="thread-tag">{t.tag}</span>
 									<span className="thread-state">{t.state === 'resubmitted' ? 'Submitted again' : t.newModule ? 'New module' : ''}</span>
 									<span className="thread-age">{ago(t.submittedAt)}</span>
@@ -142,7 +144,8 @@ export function SeveralPage({ groups, workspace }: { groups: ModuleGroup[] | und
 					Start {chosen.length > 1 ? `${chosen.length} reviews` : 'review'}
 				</button>
 				<p className="panel-hint">
-					Each one first makes you the reviewer in the portal. {workspace && `${several(workspace.settings.parallelReviews, 'review')} at a time, the others wait.`} <a href="#/settings">Change</a>
+					Each one first makes you the reviewer. Modules that somebody else reviews are skipped. {workspace && `${several(workspace.settings.parallelReviews, 'review')} at a time, the others wait.`}{' '}
+					<a href="#/settings">Change</a>
 				</p>
 			</form>
 		</main>

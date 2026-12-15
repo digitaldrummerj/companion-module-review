@@ -217,52 +217,45 @@ button.more:hover:not(:disabled) {
 .sev-varies {
 	--c: var(--grey);
 }
-.state-to-review,
-.state-settled {
-	background: none;
-	box-shadow: inset 0 0 0 1.5px var(--grey);
+
+/* ── Icons ── */
+
+.icon {
+	flex: none;
+	width: 1.05em;
+	height: 1.05em;
+	color: var(--grey);
 }
-.state-settled {
-	background: linear-gradient(var(--grey), var(--grey)) center / 0.35rem 0.35rem no-repeat;
+.icon.spinner {
+	animation: turn 1s linear infinite;
 }
-.state-resubmitted {
-	background: none;
-	box-shadow: inset 0 0 0 3px var(--blue);
-}
-.state-queued {
-	--c: var(--blue);
-	opacity: 0.5;
-}
-.state-running,
-.step-key.running {
-	--c: var(--blue);
-	animation: pulse 1.4s ease-in-out infinite alternate;
-}
-.state-stopped {
-	--c: var(--grey);
-}
-.state-failed,
-.step-key.failed {
-	--c: var(--red);
-}
-.state-editing {
-	--c: var(--yellow);
-}
-.state-sent {
-	--c: var(--green);
-}
-.state-left-queue {
-	--c: var(--violet);
-}
-@keyframes pulse {
+@keyframes turn {
 	to {
-		opacity: 0.35;
+		rotate: 360deg;
 	}
 }
 @media (prefers-reduced-motion: reduce) {
-	.key {
-		animation: none !important;
+	.icon.spinner {
+		animation-duration: 4s;
 	}
+}
+:is(.icon, .thread-state).blue {
+	color: var(--blue);
+}
+:is(.icon, .thread-state).green {
+	color: var(--green);
+}
+:is(.icon, .thread-state).yellow {
+	color: var(--yellow);
+}
+:is(.icon, .thread-state).orange {
+	color: var(--orange);
+}
+:is(.icon, .thread-state).red {
+	color: var(--red);
+}
+[aria-expanded='true'] > .icon.chevron {
+	rotate: 90deg;
 }
 
 /* ── Frame ── */
@@ -649,10 +642,6 @@ form > button[type='submit'] + .panel-hint {
 .several-list label:hover {
 	background: var(--hover);
 }
-.several-list label:has(:disabled) {
-	opacity: 0.55;
-	cursor: default;
-}
 .several-list input {
 	margin: 0;
 }
@@ -672,6 +661,22 @@ form > button[type='submit'] + .panel-hint {
 }
 .several-start :is(.panel-hint, .banner) {
 	flex-basis: 100%;
+}
+
+.places li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 8px 0;
+	border-bottom: 1px solid var(--line);
+}
+.places small {
+	display: block;
+	overflow-wrap: anywhere;
+}
+.places + .facts {
+	margin-top: 14px;
 }
 
 /* ── Review ── */
@@ -953,6 +958,123 @@ form > button[type='submit'] + .panel-hint {
 	gap: 8px;
 }
 
+/* ── Conversation ── */
+
+.review-page {
+	display: flex;
+	flex-direction: column;
+	padding-bottom: 0;
+}
+.review-columns {
+	flex: 1 0 auto;
+	padding-bottom: 60px;
+}
+.chat {
+	position: sticky;
+	bottom: 0;
+	z-index: 3;
+	flex: none;
+	margin: 0 -32px;
+	padding: 10px 32px 14px;
+	background: var(--side);
+	border-top: 1px solid var(--line);
+}
+.chat > * {
+	max-width: 57rem;
+}
+.chat-head {
+	display: flex;
+	justify-content: space-between;
+	margin: 0 0 6px -10px;
+}
+.chat-head button {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 2px 10px;
+	font-size: var(--list);
+}
+.chat-log {
+	display: grid;
+	align-content: start;
+	gap: 16px;
+	max-height: min(50dvh, 34rem);
+	margin-bottom: 12px;
+	padding: 4px 8px 4px 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.chat.tall .chat-log {
+	max-height: calc(100dvh - 13rem);
+}
+.chat-you {
+	justify-self: end;
+	max-width: 85%;
+	padding: 9px 14px;
+	background: var(--pick);
+	border-radius: 12px;
+	overflow-wrap: anywhere;
+}
+.chat-claude {
+	min-width: 0;
+	overflow-wrap: break-word;
+}
+.chat-claude > * + * {
+	margin-top: 8px;
+}
+.chat-about,
+.chat-busy,
+.chat-steps,
+.chat-changes {
+	font-size: var(--small);
+	color: var(--muted);
+	overflow-wrap: anywhere;
+}
+.chat-busy {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+}
+.chat-steps {
+	margin-top: 4px;
+	padding-left: 12px;
+	border-left: 2px solid var(--line);
+}
+.chat-changes {
+	display: grid;
+	gap: 4px;
+	padding: 8px 12px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	color: var(--ink);
+}
+.chat-changes li {
+	display: flex;
+	gap: 9px;
+}
+.chat-changes .icon {
+	margin-top: 0.2rem;
+	color: var(--yellow);
+}
+.chat-box {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 8px;
+}
+.page .chat-box > * + * {
+	margin-top: 0;
+}
+.chat-box .chat-about {
+	flex-basis: 100%;
+}
+.chat-box textarea {
+	flex: 1;
+	min-width: 12rem;
+	max-height: 12rem;
+	resize: none;
+}
+
 /* ── Right column ── */
 
 .run-panel {
@@ -969,15 +1091,8 @@ form > button[type='submit'] + .panel-hint {
 	gap: 10px;
 	padding: 5px 0;
 }
-.step .step-key {
-	margin-top: 0.28rem;
-}
-.step-key.done {
-	--c: var(--green);
-}
-.step-key:is(.waiting, .skipped) {
-	background: none;
-	box-shadow: inset 0 0 0 1.5px var(--grey);
+.step > .icon {
+	margin-top: 0.22rem;
 }
 .step > div,
 .dropped li > div {
@@ -1021,7 +1136,7 @@ form > button[type='submit'] + .panel-hint {
 	padding: 0;
 	margin-top: 0.28rem;
 	font-size: 0;
-	border-radius: 4px;
+	border-radius: 50%;
 	opacity: 0.6;
 }
 .assumptions {
@@ -1170,7 +1285,7 @@ dialog form > * + * {
 
 .toast {
 	position: fixed;
-	bottom: 22px;
+	bottom: 6rem;
 	left: calc(50% + var(--sidebar) / 2);
 	translate: -50%;
 	z-index: 10;
@@ -1260,7 +1375,7 @@ dialog form > * + * {
 .rules-list .key {
 	width: 0.67rem;
 	height: 0.67rem;
-	border-radius: 3px;
+	border-radius: 50%;
 	translate: 0 1px;
 }
 .rules-list .off {
@@ -1321,11 +1436,11 @@ dialog form > * + * {
 
 @media (max-width: 860px) {
 	.app {
-		display: block;
-		height: auto;
+		display: flex;
+		flex-direction: column;
 	}
 	.sidebar {
-		min-height: 100dvh;
+		flex: 1;
 		border: 0;
 	}
 	.app:not(.has-page) .page,
@@ -1334,13 +1449,23 @@ dialog form > * + * {
 	}
 	.has-page .to-list {
 		display: block;
-		margin: 10px 10px 0;
+		align-self: start;
+		margin: 6px 4px 0;
 	}
 	.page {
-		padding: 12px 18px 80px;
+		flex: 1;
+		min-height: 0;
+		padding: 8px 18px 80px;
+	}
+	:is(.review-page, .several) {
+		padding-bottom: 0;
 	}
 	.verdict-row {
-		top: 0;
+		position: static;
+	}
+	.chat {
+		margin: 0 -18px;
+		padding: 8px 18px 10px;
 	}
 	.finding-body,
 	.finding-tools,

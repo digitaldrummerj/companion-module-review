@@ -1,30 +1,29 @@
 import { useMemo, useState } from 'react'
+import { isSettled } from '../shared/types.ts'
 import type { ModuleGroup, Thread, Workspace } from '../shared/types.ts'
 import { api, useConnected } from './api.ts'
-import { STATES, StateKey, ago, link, useAction } from './ui.tsx'
+import { Icon } from './Icon.tsx'
+import { ago, link, statusOf, useAction } from './ui.tsx'
 
 export const threadLink = (t: Thread): string =>
 	t.reviewId ? link('review', t.reviewId) : t.files[0] && t.state !== 'to-review' ? link('file', ...t.files[0].split('/')) : link('version', t.module, t.tag)
 
-function ThreadRow({ thread, current }: { thread: Thread; current: string }) {
+function ThreadRow({ thread, current, reviewer }: { thread: Thread; current: string; reviewer: string | null | undefined }) {
 	const href = threadLink(thread)
-	const { label, hint } = STATES[thread.state]
-	const settled = thread.state === 'settled'
-	const verdict = thread.verdict === 'approved' ? 'Approved' : thread.verdict === 'changes' ? 'Changes required' : label
-	const text = settled ? verdict : thread.state === 'to-review' && thread.newModule ? 'New module' : label
+	const { label, hint, icon, tone } = statusOf(thread, reviewer)
 	return (
-		<a className="thread" href={href} aria-current={href === current ? 'page' : undefined} title={thread.newModule ? `${hint}. Never published before` : hint}>
-			<StateKey state={thread.state} />
+		<a className="thread" href={href} aria-current={href === current ? 'page' : undefined} title={hint}>
+			<Icon name={icon} tone={tone} />
 			<span className="thread-tag">{thread.tag}</span>
-			<span className="thread-state">{text}</span>
+			<span className={`thread-state ${isSettled(thread) ? '' : (tone ?? '')}`}>{label}</span>
 			<span className="thread-age">{ago(thread.submittedAt ?? thread.reviewedAt)}</span>
 		</a>
 	)
 }
 
 function Group({ group, current, all }: { group: ModuleGroup; current: string; all: boolean }) {
-	const active = group.threads.filter((t) => t.state !== 'settled')
-	const settled = group.threads.filter((t) => t.state === 'settled')
+	const active = group.threads.filter((t) => !isSettled(t))
+	const settled = group.threads.filter(isSettled)
 	const hasCurrent = settled.some((t) => threadLink(t) === current)
 	const [more, setMore] = useState(false)
 	const open = all || more || hasCurrent
@@ -39,9 +38,9 @@ function Group({ group, current, all }: { group: ModuleGroup; current: string; a
 				)}
 			</div>
 			{active.map((t) => (
-				<ThreadRow key={t.tag} thread={t} current={current} />
+				<ThreadRow key={t.tag} thread={t} current={current} reviewer={group.reviewer} />
 			))}
-			{open && settled.map((t) => <ThreadRow key={t.tag} thread={t} current={current} />)}
+			{open && settled.map((t) => <ThreadRow key={t.tag} thread={t} current={current} reviewer={group.reviewer} />)}
 		</li>
 	)
 }
@@ -95,7 +94,7 @@ export function Sidebar({ groups, workspace, current }: { groups: ModuleGroup[] 
 				{settled.length > 0 && (
 					<>
 						<button type="button" className="settled-toggle" aria-expanded={openSettled} onClick={() => setShowSettled(!showSettled)}>
-							<span className="key state-settled" aria-hidden="true" />
+							<Icon name="chevron" />
 							Settled
 							<span className="thread-age">{settled.length} modules</span>
 						</button>

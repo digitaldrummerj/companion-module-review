@@ -3,6 +3,7 @@ import { SEVERITIES } from '../shared/types.ts'
 import type { Finding, ModuleGroup, Severity, Workspace } from '../shared/types.ts'
 import { api, useLive } from './api.ts'
 import type { ReviewView } from './api.ts'
+import { Chat } from './Chat.tsx'
 import { FindingCard } from './FindingCard.tsx'
 import { Reviewer } from './Reviewer.tsx'
 import { RunPanel } from './RunPanel.tsx'
@@ -37,7 +38,7 @@ function Facts({ review, group, user }: { review: ReviewView; group: ModuleGroup
 				<dt>{review.runStatus === 'finished' || review.runStatus === 'imported' ? 'Reviewed' : 'Started'}</dt>
 				<dd>{date(review.createdAt)}</dd>
 			</div>
-			{group && !review.delivery?.deliveredAt && !review.delivery?.settledByHand && (
+			{group && (group.reviewer || review.runStatus === 'finished' || review.runStatus === 'imported') && !review.delivery?.deliveredAt && !review.delivery?.settledByHand && (
 				<div>
 					<dt>Reviewer</dt>
 					<dd>
@@ -98,7 +99,6 @@ function Discard({ review, onClose }: { review: ReviewView; onClose: () => void 
 					onClick={() =>
 						action.run(async () => {
 							await api.post(`/api/reviews/${review.id}/discard`)
-							go('/')
 						})
 					}
 				>
@@ -110,7 +110,13 @@ function Discard({ review, onClose }: { review: ReviewView; onClose: () => void 
 }
 
 export function ReviewPage({ id, groups, workspace }: { id: string; groups: ModuleGroup[] | undefined; workspace: Workspace | undefined }) {
-	const { data: review, error, set } = useLive<ReviewView>(`/api/reviews/${encodeURIComponent(id)}`, (e) => e.type === 'review' && e.id === id)
+	const { data: review, error, gone, set } = useLive<ReviewView>(`/api/reviews/${encodeURIComponent(id)}`, (e) => (e.type === 'review' || e.type === 'removed') && e.id === id)
+	const [about, setAbout] = useState<string>()
+	// Discarded, or not started because somebody else reviews the module. The version's page says which.
+	const { module, tag: version } = review ?? {}
+	useEffect(() => {
+		if (gone && module && version) go(link('version', module, version).slice(1))
+	}, [gone, module, version])
 	const [tab, setTab] = useState<'findings' | 'preview'>('findings')
 	const [dialog, setDialog] = useState<'submit' | 'discard'>()
 	const [undo, setUndo] = useState<Finding>()
@@ -137,6 +143,7 @@ export function ReviewPage({ id, groups, workspace }: { id: string; groups: Modu
 	const open = review.findings.filter((f) => f.status === 'open')
 	const d = review.delivery
 	const settled = !!d?.deliveredAt || !!d?.settledByHand
+	const notAssigned = review.runStatus === 'failed' && review.steps.some((s) => s.id === 'assign' && s.status === 'failed')
 	const post = (what: string, body = {}) => action.run(async () => void (await api.post(`/api/reviews/${review.id}/${what}`, body)))
 
 	return (
@@ -154,7 +161,7 @@ export function ReviewPage({ id, groups, workspace }: { id: string; groups: Modu
 						)}
 						{(review.runStatus === 'stopped' || review.runStatus === 'failed') && (
 							<button type="button" className="primary" onClick={() => post('resume')}>
-								Resume
+								{notAssigned ? 'Try again' : 'Resume'}
 							</button>
 						)}
 						{!busy && !d?.commit && (
@@ -175,7 +182,17 @@ export function ReviewPage({ id, groups, workspace }: { id: string; groups: Modu
 			<div className="review-columns">
 				<div className="review-main">
 					{action.error && <Banner kind="bad">{action.error}</Banner>}
-					{review.runStatus === 'failed' && (
+					{notAssigned && (
+						<Banner kind="bad">
+							<b>This review didn't start.</b> {review.runError}
+							<span className="banner-actions">
+								<button type="button" onClick={() => post('resume', { assigned: true })}>
+									I assigned myself, start the review
+								</button>
+							</span>
+						</Banner>
+					)}
+					{review.runStatus === 'failed' && !notAssigned && (
 						<Banner kind="bad">
 							<b>The review stopped.</b> Finished steps are kept.
 							<br />
@@ -187,7 +204,7 @@ export function ReviewPage({ id, groups, workspace }: { id: string; groups: Modu
 						</Banner>
 					)}
 					{review.runStatus === 'stopped' && <Banner kind="info">{review.runError ?? 'You stopped this review.'} Finished steps are kept; Resume goes on from there.</Banner>}
-					{review.runStatus === 'queued' && <Banner kind="info">This review starts when the one before it is done.</Banner>}
+					{review.runStatus === 'queued' && review.steps.every((s) => s.id !== 'assign' || s.status === 'done') && <Banner kind="info">This review starts when a running one is done.</Banner>}
 					{review.changedOutside && (
 						<Banner kind="warn">
 							<b>The review file was changed outside this page.</b> Which version counts?
@@ -240,7 +257,7 @@ export function ReviewPage({ id, groups, workspace }: { id: string; groups: Modu
 									</div>
 								)}
 							</div>
-							{tab === 'findings' ? <Findings review={review} set={set} onUndo={setUndo} /> : <Preview review={review} />}
+							{tab === 'findings' ? <Findings review={review} set={set} onUndo={setUndo} onAsk={setAbout} /> : <Preview review={review} />}
 						</>
 					)}
 					{busy && open.length === 0 && <p className="side-empty">Findings show up here as the steps finish.</p>}
@@ -264,13 +281,14 @@ export function ReviewPage({ id, groups, workspace }: { id: string; groups: Modu
 					</button>
 				</div>
 			)}
+			{ready && <Chat review={review} about={about} onAbout={setAbout} />}
 			{dialog === 'submit' && <SubmitDialog review={review} onClose={() => setDialog(undefined)} onChange={set} />}
 			{dialog === 'discard' && <Discard review={review} onClose={() => setDialog(undefined)} />}
 		</main>
 	)
 }
 
-function Findings({ review, set, onUndo }: { review: ReviewView; set: (r: ReviewView) => void; onUndo: (f: Finding) => void }) {
+function Findings({ review, set, onUndo, onAsk }: { review: ReviewView; set: (r: ReviewView) => void; onUndo: (f: Finding) => void; onAsk: (uid: string) => void }) {
 	const add = useAction()
 	const open = review.findings.filter((f) => f.status === 'open')
 	const addFinding = (severity: Severity) =>
@@ -288,7 +306,7 @@ function Findings({ review, set, onUndo }: { review: ReviewView; set: (r: Review
 						<section key={s.id} className="severity">
 							<h2>{s.id === 'note' ? 'Notes' : s.label}</h2>
 							{list.map((f) => (
-								<FindingCard key={f.uid} finding={f} review={review} onChange={set} onUndo={onUndo} />
+								<FindingCard key={f.uid} finding={f} review={review} onChange={set} onUndo={onUndo} onAsk={onAsk} />
 							))}
 						</section>
 					)

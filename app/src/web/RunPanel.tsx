@@ -3,9 +3,11 @@ import type { RunStep } from '../shared/types.ts'
 import { api } from './api.ts'
 import type { ReviewView } from './api.ts'
 import { EditText } from './EditText.tsx'
+import { Icon } from './Icon.tsx'
 import { Banner, FindingKey, Markdown, ago, link, useAction } from './ui.tsx'
 
 const RESULT = { ok: 'Fine', violated: 'Finding', 'not-applicable': "Doesn't apply", 'not-reported': 'No answer' } as const
+const ICONS = { waiting: 'dot', running: 'spinner', done: 'check', failed: 'failed', skipped: 'dash' } as const
 const STATUS = { waiting: 'Waiting', running: 'Running', done: 'Done', failed: 'Failed', skipped: 'Skipped' } as const
 
 function Step({ step }: { step: RunStep }) {
@@ -14,7 +16,7 @@ function Step({ step }: { step: RunStep }) {
 	const unusual = rules.filter((r) => r.result !== 'ok')
 	return (
 		<li className={`step ${step.status}`}>
-			<span className={`key step-key ${step.status}`} aria-hidden="true" />
+			<Icon name={ICONS[step.status]} tone={step.status === 'failed' ? 'red' : step.status === 'done' ? 'green' : step.status === 'running' ? 'blue' : ''} />
 			<div>
 				<p className="step-label">
 					{step.label}

@@ -2,7 +2,8 @@ import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { Severity, ThreadState } from '../shared/types.ts'
+import type { Severity, Thread, ThreadState } from '../shared/types.ts'
+import type { IconName } from './Icon.tsx'
 
 // ── Places in the app ────────────────────────────────────────────────────────
 
@@ -80,22 +81,35 @@ export function ago(iso: string | null | undefined): string {
 
 export const date = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 
-// ── The keys: one look for every state and finding, like the buttons on a panel ──
+// ── States and findings ──────────────────────────────────────────────────────
 
-export const STATES: Record<ThreadState, { label: string; hint: string }> = {
-	'to-review': { label: 'To review', hint: 'Waiting in the portal, not reviewed yet' },
-	resubmitted: { label: 'Submitted again', hint: 'You sent a review, and the maintainer submitted it again' },
-	queued: { label: 'Waiting to start', hint: 'Starts when the running review is done' },
-	running: { label: 'Running', hint: 'The review is running' },
-	stopped: { label: 'Stopped', hint: 'Can be resumed' },
-	failed: { label: 'Needs attention', hint: 'Something went wrong. Open it to see what' },
-	editing: { label: 'Ready for you', hint: 'The findings are ready to check and edit' },
-	sent: { label: 'Finish in the portal', hint: 'Pushed. Still waiting in the portal' },
-	'left-queue': { label: 'Left the queue', hint: 'No longer waiting in the portal, but not marked as sent' },
-	settled: { label: 'Settled', hint: 'Sent, and no longer in the queue' },
+const STATES: Record<ThreadState, { label: string; hint: string; icon: IconName; tone?: string }> = {
+	'to-review': { label: 'To review', hint: 'Waiting in the portal, not reviewed yet', icon: 'dot' },
+	resubmitted: { label: 'Submitted again', hint: 'You sent a review, and the maintainer submitted it again', icon: 'again', tone: 'blue' },
+	queued: { label: 'Waiting to start', hint: 'Starts when a running review is done', icon: 'clock' },
+	running: { label: 'Running', hint: 'The review is running', icon: 'spinner', tone: 'blue' },
+	stopped: { label: 'Stopped', hint: 'Can be resumed', icon: 'pause' },
+	failed: { label: 'Failed', hint: 'Something went wrong. Open it to see what', icon: 'failed', tone: 'red' },
+	editing: { label: 'Ready for you', hint: 'The findings are ready to check and edit', icon: 'pencil', tone: 'yellow' },
+	sent: { label: 'Finish in the portal', hint: 'Pushed. Still waiting in the portal', icon: 'out', tone: 'yellow' },
+	'left-queue': { label: 'Left the queue', hint: 'No longer waiting in the portal, but not marked as sent', icon: 'dash' },
+	taken: { label: 'Someone else reviewing', hint: 'Somebody else is the reviewer in the portal', icon: 'person' },
+	settled: { label: 'Reviewed', hint: 'Sent, and no longer in the queue', icon: 'check' },
 }
 
-export const StateKey = ({ state }: { state: ThreadState }) => <span className={`key state-${state}`} aria-hidden="true" />
+/** How a version is doing, in words and as an icon. */
+export function statusOf(t: Thread, reviewer: string | null | undefined): { label: string; hint: string; icon: IconName; tone?: string } {
+	const state = STATES[t.state]
+	if (t.answering) return { label: 'Answering', hint: 'Claude is answering your question', icon: 'spinner', tone: 'blue' }
+	if (t.notAssigned) return { ...state, label: 'Not assigned', hint: "You couldn't be made the reviewer, so the review didn't start" }
+	if (t.state === 'taken') return { ...state, label: reviewer ? `${reviewer} reviewing` : state.label }
+	if (t.state === 'to-review' && t.newModule) return { ...state, label: 'New module', hint: `${state.hint}. Never published before` }
+	if (t.state !== 'settled') return state
+	if (t.verdict === 'approved') return { ...state, label: 'Approved', tone: 'green' }
+	if (t.verdict === 'changes') return { ...state, label: 'Changes required', icon: 'back', tone: 'orange' }
+	if (t.verdict === 'withdrawn') return { ...state, label: 'Withdrawn', icon: 'dash' }
+	return state
+}
 
 export const FindingKey = ({ severity, id }: { severity: Severity; id?: string }) => <span className={`key finding-key sev-${severity}`}>{id ?? (severity === 'note' ? 'Note' : '–')}</span>
 

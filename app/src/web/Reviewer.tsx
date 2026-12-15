@@ -6,11 +6,13 @@ import { Banner, useAction } from './ui.tsx'
 export function Reviewer({ group, user }: { group: ModuleGroup; user: string | null | undefined }) {
 	const assign = useAction()
 	if (assign.busy || group.assigning) return <span role="status">Assigning you. Claude does it in your browser, in about half a minute.</span>
-	if (group.reviewer) return <span>{reviewerName(group.reviewer, user)}</span>
+	const mine = !!group.reviewer && group.reviewer.toLowerCase() === user?.toLowerCase()
+	if (mine) return <span>You</span>
 	return (
 		<>
+			{group.reviewer && <span>{group.reviewer}</span>}
 			<button type="button" onClick={() => assign.run(() => api.post('/api/assign', { module: group.module }))}>
-				Assign yourself in the portal
+				{group.reviewer ? 'Check again' : 'Assign yourself in the portal'}
 			</button>
 			{assign.error && <Banner kind="bad">You weren't assigned: {assign.error}</Banner>}
 		</>
