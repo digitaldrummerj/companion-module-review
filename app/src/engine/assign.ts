@@ -95,6 +95,21 @@ export class Assigner {
 		return k && Date.now() - Date.parse(k.at) < hours * 3600_000 ? k.reviewer : undefined
 	}
 
+	/** Somebody else's login. Counts until the portal is read again, or the module leaves the queue. */
+	takenBy(module: string, user: string | null | undefined): string | null {
+		const reviewer = this.known[module.toLowerCase()]?.reviewer
+		return user && reviewer && !same(reviewer, user) ? reviewer : null
+	}
+
+	/** The portal clears the reviewer of a module when nothing waits for review any more. */
+	forgetOthers(waiting: string[]): void {
+		const keep = new Set(waiting.map((m) => m.toLowerCase()))
+		const known = Object.fromEntries(Object.entries(this.known).filter(([m]) => keep.has(m)))
+		if (Object.keys(known).length === Object.keys(this.known).length) return
+		this.known = known
+		this.save()
+	}
+
 	/** Reads the portal's list, unless that was just done. */
 	async lookUp(modules: string[]): Promise<Record<string, string | null>> {
 		if (modules.some((m) => this.reviewer(m, 1 / 6) === undefined)) {
@@ -117,7 +132,10 @@ export class Assigner {
 		this.busy.add(module)
 		this.o.onChange()
 		try {
-			const a = await this.ask<AssignResult>(assignPrompt(module, user, this.portal), ASSIGN_SCHEMA, signal, onActivity)
+			const attempt = () => this.ask<AssignResult>(assignPrompt(module, user, this.portal), ASSIGN_SCHEMA, signal, onActivity)
+			// Without it there is no review, and nobody may be watching. So a hiccup gets a second try.
+			let a = await attempt()
+			if (a.outcome === 'failed') a = await attempt()
 			if (a.outcome === 'failed') return a
 			const mine = a.outcome !== 'someone-else' || same(a.reviewer, user)
 			const reviewer = mine ? user : a.reviewer
@@ -143,7 +161,20 @@ export class Assigner {
 		const cwd = join(this.o.dataDir, 'cache')
 		mkdirSync(cwd, { recursive: true })
 		return this.browser.run(
-			() => askClaude<T>({ prompt, schema, cwd, browser: true, model: this.o.settings().model, timeoutMs: 5 * 60_000, signal, onActivity, onUsage: this.o.onUsage, command: this.o.claudeCommand }),
+			() =>
+				askClaude<T>({
+					prompt,
+					schema,
+					cwd,
+					browser: true,
+					model: this.o.settings().model,
+					effort: this.o.settings().effort,
+					timeoutMs: 5 * 60_000,
+					signal,
+					onActivity,
+					onUsage: this.o.onUsage,
+					command: this.o.claudeCommand,
+				}),
 			signal,
 		)
 	}

@@ -32,6 +32,23 @@ test('settled means sent and no longer in the queue', () => {
 	)
 })
 
+test('a module that somebody else reviews is out of the way, and an old review says how it ended', () => {
+	const groups = buildGroups({
+		queue: { fetchedAt: '', entries: [entry('free', 'v1.0.0', '02'), entry('taken', 'v1.0.0', '01'), entry('acme-box', 'v1.1.0', '03')] },
+		tracker: [row('old', 'v1.0.0', '03', true)],
+		files: [],
+		reviews: [review()],
+		verdictOf: () => null,
+		outcomeOf: () => 'approved',
+		takenBy: (m) => (m === 'free' ? null : 'jdoe'),
+	})
+	const thread = (m: string) => groups.find((g) => g.module === m)!.threads[0]!
+	assert.deepEqual([thread('taken').state, thread('free').state, thread('acme-box').state], ['taken', 'to-review', 'editing'], 'your own review stays')
+	assert.equal(groups.find((g) => g.module === 'taken')!.waitingSince, null)
+	assert.deepEqual([thread('old').state, thread('old').verdict], ['settled', 'approved'])
+	assert.equal(thread('taken').verdict, null)
+})
+
 test('the state of a run wins, and the order follows the queue', () => {
 	const groups = buildGroups({
 		queue: { fetchedAt: '', entries: [entry('acme-box', 'v1.1.0', '08'), entry('first', 'v1.0.0', '01')] },

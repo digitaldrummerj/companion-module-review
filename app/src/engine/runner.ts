@@ -51,7 +51,15 @@ export interface RunnerOptions {
 }
 
 /** A step's message, and what it adds to the review. Both are saved together with "done". */
-type StepResult = string | { message: string; status?: 'skipped'; save: (review: Review) => void }
+type StepResult = string | { message: string; save: (review: Review) => void }
+
+/** For all reviews together. More would only wait for the plan, the disk and the processor. */
+const CALLS = 12
+const BUILDS = 4
+const CALL_MINUTES = 20
+
+/** Somebody else is the reviewer. */
+class TakenError extends Error {}
 
 const now = () => new Date().toISOString()
 
@@ -62,12 +70,12 @@ export class Runner {
 	private claiming: { id: string; controller: AbortController } | undefined
 	/** Reviews that ran into the plan's limit, with the message about it. */
 	private readonly limited = new Map<string, string>()
-	private readonly calls: Limiter
+	private readonly calls = new Limiter(() => CALLS)
+	private readonly builds = new Limiter(() => BUILDS)
 	private pumping = false
 
 	constructor(options: RunnerOptions) {
 		this.o = options
-		this.calls = new Limiter(() => options.settings().parallelCalls)
 		// Whatever was running when the app closed can be resumed.
 		for (const r of options.store.all()) {
 			if (r.runStatus !== 'running' && r.runStatus !== 'queued') continue
@@ -112,12 +120,14 @@ export class Runner {
 		return this.o.store.need(review.id)
 	}
 
-	resume(id: string): void {
+	/** assigned: you made yourself the reviewer by hand. */
+	resume(id: string, assigned = false): void {
 		const r = this.o.store.need(id)
 		if (r.runStatus !== 'stopped' && r.runStatus !== 'failed') return
 		this.o.store.update(id, (x) => {
 			x.runStatus = 'queued'
 			x.runError = undefined
+			if (assigned) for (const s of x.steps) if (s.id === 'assign') Object.assign(s, { status: 'done', message: 'You assigned yourself' })
 			for (const s of x.steps) {
 				if (s.status === 'failed' || s.status === 'running') {
 					s.status = 'waiting'
@@ -146,8 +156,10 @@ export class Runner {
 		for (const c of this.active.values()) c.abort()
 	}
 
+	/** Also the ones that didn't start because you couldn't be assigned. Other failures need a look first. */
 	resumeAll(): void {
-		for (const r of this.o.store.all().sort((a, b) => a.createdAt.localeCompare(b.createdAt))) if (r.runStatus === 'stopped') this.resume(r.id)
+		for (const r of this.o.store.all().sort((a, b) => a.createdAt.localeCompare(b.createdAt)))
+			if (r.runStatus === 'stopped' || (r.runStatus === 'failed' && r.steps.some((s) => s.id === 'assign' && s.status === 'failed'))) this.resume(r.id)
 	}
 
 	/** Takes back the reviews that didn't start yet. */
@@ -163,7 +175,8 @@ export class Runner {
 
 	/**
 	 * Assigns the next waiting review to you. Runs ahead of the reviews themselves, so nobody else
-	 * picks up a module that is still waiting for its turn here.
+	 * picks up a module that is still waiting for its turn here. A module that isn't yours isn't
+	 * reviewed: the other reviewer would do the same work.
 	 */
 	private claim(): void {
 		if (this.claiming || !this.o.assign) return
@@ -176,31 +189,23 @@ export class Runner {
 		const controller = new AbortController()
 		this.claiming = { id, controller }
 		const work = async (activity: (text: string) => void): Promise<StepResult> => {
-			const a = await this.o.assign!(module, controller.signal, activity).catch((e: Error): AssignResult => {
-				if (controller.signal.aborted || e instanceof StoppedError || e instanceof PlanLimitError) throw e
-				return { outcome: 'failed', reviewer: null, problem: e.message }
-			})
+			const a = await this.o.assign!(module, controller.signal, activity)
 			if (a.outcome === 'assigned') return 'Assigned to you'
 			if (a.outcome === 'already-yours') return 'Already yours'
-			// Not being assigned is no reason to leave a module unreviewed.
-			if (a.outcome === 'failed') return { message: `You weren't assigned: ${a.problem ?? 'no reason given'}`, status: 'skipped', save: () => {} }
-			return {
-				message: `${a.reviewer ?? 'Someone else'} is the reviewer`,
-				status: 'skipped',
-				save: (r) => {
-					r.runStatus = 'failed'
-					r.runError = `${a.reviewer ?? 'Someone else'} is already the reviewer of this module, so it wasn't reviewed. Discard this review, or resume it to review the module anyway.`
-				},
-			}
+			if (a.outcome === 'someone-else') throw new TakenError()
+			throw new Error(a.problem ?? 'Claude gave no reason.')
 		}
 		void this.step(id, 'assign', work)
 			.catch((e: Error) => {
 				const limit = this.limited.get(id)
 				this.limited.delete(id)
+				// The list shows who reviews it. There is nothing here to keep.
+				if (e instanceof TakenError) return this.o.store.discard(id)
+				const stopped = controller.signal.aborted || e instanceof StoppedError || !!limit
 				this.o.store.update(id, (r) => {
-					r.runStatus = 'stopped'
-					r.runError = limit ?? (controller.signal.aborted ? undefined : e.message)
-					for (const s of r.steps) if (s.id === 'assign') Object.assign(s, { status: 'waiting', message: undefined, activity: undefined })
+					r.runStatus = stopped ? 'stopped' : 'failed'
+					r.runError = stopped ? limit : `You couldn't be made the reviewer in the portal. ${e.message}`
+					if (stopped) for (const s of r.steps) if (s.id === 'assign') Object.assign(s, { status: 'waiting', message: undefined, activity: undefined })
 				})
 				if (limit) this.hold(limit)
 			})
@@ -372,7 +377,8 @@ export class Runner {
 
 		await this.step(id, 'build', async (activity) => {
 			if (!settings.runBuild) return 'Turned off in the settings'
-			const b = await buildModule(data.moduleDir, place, store.need(id).facts!, { ...options, timeoutMs: 15 * 60_000 }, activity)
+			activity('Waiting for other builds')
+			const b = await this.builds.run(() => buildModule(data.moduleDir, place, store.need(id).facts!, { ...options, timeoutMs: 15 * 60_000 }, activity), signal)
 			const result = this.addHits('build', b.hits, rulesNow())
 			return b.hits.length > 0 ? result : { ...result, message: `Passed: ${b.ran.map((c) => `yarn ${c}`).join(', ')}` }
 		})
@@ -403,7 +409,7 @@ export class Runner {
 				dismissed,
 			}
 		}
-		const ask = <T>(prompt: string, schema: object, name: string, activity: (text: string) => void, model = settings.model) => {
+		const ask = <T>(prompt: string, schema: object, name: string, activity: (text: string) => void) => {
 			writeFileSync(join(contextDir, '..', `prompt-${name}.md`), prompt)
 			return this.calls.run(
 				() =>
@@ -412,8 +418,9 @@ export class Runner {
 						schema,
 						cwd: data.moduleDir,
 						extraDirs: [contextDir, store.need(id).facts!.template?.dir ?? paths.templates, ...(baseDir ? [baseDir] : [])],
-						model,
-						timeoutMs: settings.minutesPerCall * 60_000,
+						model: settings.model,
+						effort: settings.effort,
+						timeoutMs: CALL_MINUTES * 60_000,
 						signal,
 						onActivity: activity,
 						onUsage: this.o.onUsage,
@@ -472,7 +479,7 @@ export class Runner {
 			if (data.previousReview) await this.carryOver(id, data)
 			const found = store.need(id).findings.filter((f) => f.status === 'open' && f.source.kind !== 'script' && f.severity !== 'note')
 			if (found.length < 2) return 'Nothing to merge'
-			const answer = await this.twice(() => ask<MergeAnswer>(mergePrompt(found, rulesNow()), MERGE_SCHEMA, 'merge', activity, settings.verifyModel || settings.model), signal)
+			const answer = await this.twice(() => ask<MergeAnswer>(mergePrompt(found, rulesNow()), MERGE_SCHEMA, 'merge', activity), signal)
 			const before = store.need(id)
 			const trial = structuredClone(before)
 			const changed = applyMerge(
@@ -507,7 +514,7 @@ export class Runner {
 			let done = 0
 			const check = async (f: Finding) => {
 				const rule = rules.find((r) => r.id === f.ruleId)
-				const answer = await this.twice(() => ask<VerifyAnswer>(verifyPrompt(f, rule, ctx), VERIFY_SCHEMA, `verify-${f.uid.slice(0, 8)}`, () => {}, settings.verifyModel || settings.model), signal)
+				const answer = await this.twice(() => ask<VerifyAnswer>(verifyPrompt(f, rule, ctx), VERIFY_SCHEMA, `verify-${f.uid.slice(0, 8)}`, () => {}), signal)
 				const next = structuredClone(f)
 				applyVerdict(next, answer, rule)
 				next.evidence = []
@@ -567,7 +574,7 @@ export class Runner {
 				const s = r.steps.find((x) => x.id === step)
 				if (s)
 					Object.assign(s, {
-						status: typeof result === 'string' ? 'done' : (result.status ?? 'done'),
+						status: 'done',
 						finishedAt: now(),
 						message: typeof result === 'string' ? result : result.message,
 						activity: undefined,

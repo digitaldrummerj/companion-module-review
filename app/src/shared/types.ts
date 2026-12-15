@@ -269,6 +269,23 @@ export interface Review {
 	delivery?: Delivery
 }
 
+export interface ChatMessage {
+	id: string
+	from: 'you' | 'claude'
+	text: string
+	at: string
+	/** waiting: yours, sent while Claude was still answering. */
+	status: 'waiting' | 'running' | 'done' | 'stopped' | 'failed'
+	/** The finding it's about, as it was named then. */
+	about?: string
+	/** What Claude looked at. */
+	steps?: string[]
+	/** What Claude changed in the review. */
+	changes?: string[]
+	error?: string
+	finishedAt?: string
+}
+
 export interface LintIssue {
 	line: number
 	rule: string
@@ -287,7 +304,13 @@ export type ThreadState =
 	| 'editing' // findings are ready, not sent
 	| 'sent' // pushed, the portal still shows it as pending
 	| 'left-queue' // not marked as sent, but no longer pending
+	| 'taken' // somebody else reviews this module
 	| 'settled'
+
+/** Nothing left for you to do. */
+export const isSettled = (t: Pick<Thread, 'state'>): boolean => t.state === 'settled' || t.state === 'taken'
+
+export type Verdict = 'approved' | 'changes' | 'withdrawn'
 
 export interface Thread {
 	module: string
@@ -299,7 +322,11 @@ export interface Thread {
 	reviewId: string | null
 	/** Review files for this version, newest first. */
 	files: string[]
-	verdict: 'approved' | 'changes' | null
+	verdict: Verdict | null
+	/** The review didn't start, because you couldn't be made the reviewer. */
+	notAssigned?: boolean
+	/** Claude is answering you about this review. */
+	answering?: boolean
 	blocking: number | null
 	open: number | null
 }
@@ -315,25 +342,24 @@ export interface ModuleGroup {
 	assigning?: boolean
 }
 
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+
 export interface AppSettings {
 	/** Blank = the account's default model. */
 	model: string
-	verifyModel: string
-	/** AI calls that may run at the same time. */
-	parallelCalls: number
+	/** Blank = the model's own default. */
+	effort: '' | (typeof EFFORTS)[number]
 	/** Reviews that may run at the same time. */
 	parallelReviews: number
-	minutesPerCall: number
 	defaultScope: Scope
 	runBuild: boolean
 }
 
+export const MOST_REVIEWS = 10
 export const DEFAULT_SETTINGS: AppSettings = {
 	model: '',
-	verifyModel: '',
-	parallelCalls: 3,
-	parallelReviews: 1,
-	minutesPerCall: 20,
+	effort: '',
+	parallelReviews: MOST_REVIEWS,
 	defaultScope: 'tag',
 	runBuild: true,
 }
@@ -347,6 +373,7 @@ export interface PlanUsage {
 
 export interface Workspace {
 	root: string
+	platform: string
 	branch: string
 	user: string | null
 	repoUrl: string | null

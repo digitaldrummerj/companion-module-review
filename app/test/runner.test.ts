@@ -71,7 +71,7 @@ function setUp(answer: string, versions: PortalVersion[] = [version('v1.0.0', 'A
 		const runner = new Runner({
 			paths: ws.paths,
 			store,
-			settings: () => ({ ...DEFAULT_SETTINGS, runBuild: false }),
+			settings: () => ({ ...DEFAULT_SETTINGS, parallelReviews: 1, runBuild: false }),
 			claudeCommand: join(import.meta.dirname, 'fixtures/fake-claude.mjs'),
 			versions: async () => versions,
 			repoUrl: () => origin,
@@ -168,7 +168,7 @@ function assignOnly(assign: (module: string, signal: AbortSignal) => Promise<Ass
 }
 const result = (outcome: AssignResult['outcome'], reviewer: string | null = null, problem: string | null = null): AssignResult => ({ outcome, reviewer, problem })
 
-test('several reviews: each is assigned first, one at a time, and a module of someone else is left alone', async () => {
+test('each review is assigned first, one at a time, and without that nothing is reviewed', async () => {
 	let open = 0
 	const order: string[] = []
 	const w = assignOnly(async (module) => {
@@ -180,18 +180,43 @@ test('several reviews: each is assigned first, one at a time, and a module of so
 	})
 	try {
 		const [a, b, c] = ['a-box', 'b-box', 'c-box'].map(w.start) as [string, string, string]
-		await Promise.all([a, b, c].map((id) => until(w.store, id, ended)))
+		await Promise.all([a, c].map((id) => until(w.store, id, ended)))
 		assert.deepEqual(order, ['a-box', 'b-box', 'c-box'])
 		assert.deepEqual([w.step(a).status, w.step(a).message], ['done', 'Assigned to you'])
 		assert.match(w.store.need(a).runError!, /no version/, 'assigned, then reviewed')
-		assert.deepEqual([w.step(b).status, w.store.need(b).steps[1]!.status], ['skipped', 'waiting'])
-		assert.match(w.store.need(b).runError!, /jdoe is already the reviewer/)
-		assert.match(w.step(c).message!, /The browser is closed/)
-		assert.match(w.store.need(c).runError!, /no version/, 'reviewed although the assignment failed')
-		// Asked for explicitly, it's reviewed anyway.
-		w.runner.resume(b)
-		assert.match((await until(w.store, b, ended)).runError!, /no version/)
+		assert.equal(w.store.get(b), undefined, 'somebody else reviews it, so there is nothing to keep')
+		assert.deepEqual([w.store.need(c).runStatus, w.step(c).status, w.store.need(c).steps[1]!.status], ['failed', 'failed', 'waiting'], 'not reviewed')
+		assert.match(w.store.need(c).runError!, /couldn't be made the reviewer in the portal\. The browser is closed/)
+		// You assigned yourself by hand.
+		w.runner.resume(c, true)
+		assert.match((await until(w.store, c, ended)).runError!, /no version/)
 		assert.equal(order.length, 3)
+	} finally {
+		w.remove()
+	}
+})
+
+test('ten reviews run at the same time, the rest waits, and all are assigned ahead', async () => {
+	const w = tempWorkspace()
+	let finish = () => {}
+	const gate = new Promise<void>((r) => (finish = r))
+	const assigned: string[] = []
+	const store = new ReviewStore(w.paths.data)
+	const runner = new Runner({
+		paths: w.paths,
+		store,
+		settings: () => DEFAULT_SETTINGS,
+		versions: async () => (await gate, []),
+		assign: async (module) => (assigned.push(module), result('assigned', 'me')),
+	})
+	const states = () => store.all().map((r) => r.runStatus)
+	try {
+		for (let i = 0; i < 12; i++) runner.start({ module: `box-${i}`, tag: 'v1.0.0', scope: 'tag', assign: true })
+		while (assigned.length < 12 || states().filter((s) => s === 'running').length < 10) await new Promise((r) => setTimeout(r, 10))
+		await new Promise((r) => setTimeout(r, 50))
+		assert.deepEqual([states().filter((s) => s === 'running').length, states().filter((s) => s === 'queued').length], [10, 2])
+		finish()
+		while (states().some((s) => s !== 'failed')) await new Promise((r) => setTimeout(r, 10))
 	} finally {
 		w.remove()
 	}

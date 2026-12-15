@@ -1,6 +1,6 @@
 // The sidebar: every version of every module, and where its review stands.
-import type { ModuleGroup, Review, Thread, ThreadState } from '../shared/types.ts'
-import { blockingFindings } from '../shared/types.ts'
+import type { ModuleGroup, Review, Thread, ThreadState, Verdict } from '../shared/types.ts'
+import { blockingFindings, isSettled } from '../shared/types.ts'
 import { isApproved } from './markdown.ts'
 import type { Queue } from './portal.ts'
 import { versionKey } from './tracker.ts'
@@ -12,7 +12,13 @@ export interface ThreadInput {
 	files: ReviewFile[]
 	reviews: Review[]
 	/** Verdict of an older review file. */
-	verdictOf: (file: ReviewFile) => 'approved' | 'changes' | null
+	verdictOf: (file: ReviewFile) => Verdict | null
+	/** What became of a version in the portal, for those without a verdict of their own. */
+	outcomeOf?: (module: string, tag: string) => Verdict | null
+	/** Somebody else reviews this module. */
+	takenBy?: (module: string) => string | null
+	/** Claude is answering a question about this review. */
+	answering?: (reviewId: string) => boolean
 }
 
 /** Settled means both: the tracker says the feedback was sent, and the version left the portal's queue. */
@@ -33,7 +39,7 @@ function stateOf(review: Review | undefined, sent: boolean, reviewedAt: string |
 	return submittedAt > reviewedAt ? 'resubmitted' : 'sent'
 }
 
-export function buildGroups({ queue, tracker, files, reviews, verdictOf }: ThreadInput): ModuleGroup[] {
+export function buildGroups({ queue, tracker, files, reviews, verdictOf, outcomeOf, takenBy, answering }: ThreadInput): ModuleGroup[] {
 	const versions = new Map<string, { module: string; tag: string; rows: TrackerRow[]; files: ReviewFile[]; reviews: Review[]; submittedAt: string | null; newModule: boolean | null }>()
 	const at = (module: string, tag: string) => {
 		const key = versionKey(module, tag)
@@ -65,16 +71,21 @@ export function buildGroups({ queue, tracker, files, reviews, verdictOf }: Threa
 					? v.rows.some((r) => r.sent)
 					: newest !== undefined && v.submittedAt === null
 		const done = review && (review.runStatus === 'finished' || review.runStatus === 'imported')
+		const own = stateOf(review, sent, reviewedAt, v.submittedAt, queue !== undefined)
+		const state = (own === 'to-review' || own === 'resubmitted') && takenBy?.(v.module) ? 'taken' : own
+		const verdict = done ? (isApproved(review) ? 'approved' : 'changes') : !review && newest ? verdictOf(newest) : null
 		return {
 			module: v.module,
 			tag: v.tag,
-			state: stateOf(review, sent, reviewedAt, v.submittedAt, queue !== undefined),
+			state,
 			newModule: v.newModule,
 			submittedAt: v.submittedAt,
 			reviewedAt,
 			reviewId: review?.id ?? null,
 			files: v.files.map((f) => f.path),
-			verdict: done ? (isApproved(review) ? 'approved' : 'changes') : !review && newest ? verdictOf(newest) : null,
+			verdict: verdict ?? (state === 'settled' ? (outcomeOf?.(v.module, v.tag) ?? null) : null),
+			notAssigned: review?.runStatus === 'failed' && review.steps.some((s) => s.id === 'assign' && s.status === 'failed'),
+			answering: !!review && !!answering?.(review.id),
 			blocking: done ? blockingFindings(review).length : null,
 			open: done ? review.findings.filter((f) => f.status === 'open').length : null,
 		}
@@ -91,7 +102,7 @@ export function buildGroups({ queue, tracker, files, reviews, verdictOf }: Threa
 		g.threads.sort((a, b) => when(b).localeCompare(when(a)))
 		g.waitingSince =
 			g.threads
-				.filter((t) => t.state !== 'settled')
+				.filter((t) => !isSettled(t))
 				.map(when)
 				.sort()[0] ?? null
 	}

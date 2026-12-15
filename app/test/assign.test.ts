@@ -47,9 +47,14 @@ test('assigning: yours, somebody else’s, and when it goes wrong', async () => 
 		assert.equal(w.calls().length, 1, 'a second version of the module needs no browser')
 		assert.deepEqual(await a.assign('taken-box'), { outcome: 'someone-else', reviewer: 'jdoe', problem: null })
 		assert.equal((await a.assign('own-box')).outcome, 'already-yours')
+		const before = w.calls().length
 		assert.equal((await a.assign('bad-box')).problem, 'The browser is closed.')
+		assert.equal(w.calls().length, before + 2, 'tried twice')
+		assert.deepEqual([a.takenBy('taken-box', 'ME'), a.takenBy('free-box', 'ME'), a.takenBy('taken-box', null)], ['jdoe', null, null])
 		assert.deepEqual([a.reviewer('free-box'), a.reviewer('taken-box'), a.reviewer('bad-box')], ['Me', 'jdoe', undefined])
 		assert.equal(a.busy.size, 0)
+		a.forgetOthers(['free-box'])
+		assert.equal(a.takenBy('taken-box', 'Me'), null, 'no longer waiting in the portal')
 	} finally {
 		w.remove()
 	}
