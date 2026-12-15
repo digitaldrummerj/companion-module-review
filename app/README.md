@@ -26,13 +26,14 @@ Same as `npm start`, but it listens on 0.0.0.0. Open one of the printed addresse
 ## A review
 
 1. **Pick a version** on the left. Modules are in the portal's order, oldest first.
-2. **Start review.** It takes a few minutes. You can close the page meanwhile. When you stop the app or your plan limit is reached, Resume goes on with the steps that are missing.
+2. **Start review.** First you become the module's reviewer in the portal. If that fails, the review doesn't start and says why. If somebody else is the reviewer, the module moves to Settled as "[name] reviewing". The review itself takes a few minutes. You can close the page meanwhile. When you stop the app or your plan limit is reached, Resume goes on with the steps that are missing.
 3. **Check the findings.** Click any text to change it. Drop what's wrong, and choose whether it may come back. "Needs your check" marks blocking findings that the second check wasn't sure about.
-4. **Submit.** This commits the review with its tracker row and pushes `main`, after you click. Then follow the two steps for the portal: approving and requesting changes happen there, by you.
+4. **Ask.** At the bottom of a review you can talk with Claude about it, or use Ask on a finding. It reads the module, its template and the web, and changes the review when you tell it to: drop, rewrite, add, change the severity. Enter sends, Shift+Enter starts a new line. You can send the next message while it still answers. The conversation is kept with the review.
+5. **Submit.** This commits the review with its tracker row and pushes `main`, after you click. Then follow the two steps for the portal: approving and requesting changes happen there, by you.
 
 **Assign yourself in the portal** makes you the module's reviewer. The portal only allows that on its web page, so Claude does it in your own browser. It needs [Claude in Chrome](https://claude.com/chrome) there, a sign-in to the portal, and only one browser with the extension open. It never takes over a module that someone else has.
 
-**Review several**, above the list, reviews more than one version. Tick them, or let the app pick the oldest modules without a reviewer, then Start. Each review first makes you the reviewer. If that fails, the module is reviewed anyway; if someone else is the reviewer, it isn't. Settings says how many run at the same time. When your plan limit is reached, the rest stops too, and Resume all goes on later.
+**Review several**, above the list, reviews more than one version. Tick them, or let the app pick the oldest modules without a reviewer, then Start. Up to ten run at the same time, the rest waits. You are made the reviewer of all of them one after the other, also of those that still wait, so nobody else picks them up meanwhile. When your plan limit is reached, the rest stops too, and Resume all goes on later.
 
 **Rules**, at the bottom of the list or on any finding, opens the rules in the whole window: read them, turn them off, or change them for every module or just one. Back returns to the review you came from, where you left it.
 
@@ -41,9 +42,11 @@ Same as `npm start`, but it listens on 0.0.0.0. Open one of the printed addresse
 | To review, New module | In the portal's queue, nothing done yet |
 | Submitted again | You sent a review, and the maintainer submitted the same version again |
 | Ready for you | The findings are ready, not sent |
+| Not assigned | You couldn't be made the reviewer, so the review didn't start |
 | Finish in the portal | Pushed, still waiting in the portal |
 | Left the queue | Not marked as sent, but no longer in the portal's queue |
-| Settled | Marked ✅ in the tracker **and** no longer in the queue |
+| [name] reviewing | Somebody else is the reviewer. Under Settled |
+| Approved, Changes required, Withdrawn | Settled: marked ✅ in the tracker **and** no longer in the queue |
 
 ## Where things are
 
@@ -71,7 +74,7 @@ The app copies quoted code from the module itself, so a quote is always word for
 
 Modules come from strangers, so:
 
-- Claude can only read the module, its template and the Companion base package. It can't run commands, change files or use the internet.
+- During a review Claude can only read the module, its template and the Companion base package. It can't run commands, change files or use the internet. In a conversation it can also look things up on the web, and change the findings of that review.
 - A build runs the module's code. It gets a throwaway copy, an empty home folder and none of your tokens. On macOS, a sandbox also keeps it away from your files, your keychain and other apps. On Windows and Linux there is no sandbox: turn building off in Settings if you don't want that. The app was only tried on macOS so far.
 - With `npm start` the server answers on this computer only. With `npm run start:network`, anyone on your network can use it.
 

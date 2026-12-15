@@ -14,7 +14,7 @@ The scripts live in the plugin (`<plugin>/scripts/`); the skill invokes them fro
 
 ## The review desk (`app/`) and the rules (`rules/`)
 
-`app/` is a local web page that runs the same kind of review without any plugin: scripted checks, four Claude passes over the rules in `rules/`, a second check of every blocking finding, editing in place, and submitting. Start it with `npm start` in `app/`. See [app/README.md](app/README.md).
+`app/` is a local web page that runs the same kind of review without any plugin: scripted checks, four Claude passes over the rules in `rules/`, a second check of every blocking finding, editing in place, a conversation with Claude about each review, and submitting. Start it with `npm start` in `app/`. See [app/README.md](app/README.md).
 
 - A rule is one markdown file in `rules/` with a bad and a good example ([rules/README.md](rules/README.md)). Changes for every module go in `rules/settings.yml`, for one module in `rules/modules/<module>.yml`. Run `npm test` in `app/` after changing a rule.
 - The plugin doesn't read `rules/` yet. When a review preference changes, update the rule too.
@@ -33,7 +33,7 @@ The **only** output of a review is the markdown file under `reviews/`. The maint
 
 ## The developer portal
 
-The review touches the Bitfocus developer portal only through the plugin's skills, in your logged-in Chrome. The review desk can also assign you (`app/src/engine/assign.ts`), but never approves or requests changes:
+The review touches the Bitfocus developer portal only through the plugin's skills, in your logged-in Chrome. The review desk can also assign you (`app/src/engine/assign.ts`), but never approves or requests changes. It doesn't review a module it couldn't assign to you:
 
 - **`review-assign-reviewer`** assigns you as reviewer when a review starts. A batch assigns every module up front. It never takes over a module someone else holds.
 - **`review-submit`** delivers the review:
