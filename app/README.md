@@ -30,6 +30,10 @@ Same as `npm start`, but it listens on 0.0.0.0. Open one of the printed addresse
 3. **Check the findings.** Click any text to change it. Drop what's wrong, and choose whether it may come back. "Needs your check" marks blocking findings that the second check wasn't sure about.
 4. **Submit.** This commits the review with its tracker row and pushes `main`, after you click. Then follow the two steps for the portal: approving and requesting changes happen there, by you.
 
+**Assign yourself in the portal** makes you the module's reviewer. The portal only allows that on its web page, so Claude does it in your own browser. It needs [Claude in Chrome](https://claude.com/chrome) there, a sign-in to the portal, and only one browser with the extension open. It never takes over a module that someone else has.
+
+**Review several**, above the list, reviews more than one version. Tick them, or let the app pick the oldest modules without a reviewer, then Start. Each review first makes you the reviewer. If that fails, the module is reviewed anyway; if someone else is the reviewer, it isn't. Settings says how many run at the same time. When your plan limit is reached, the rest stops too, and Resume all goes on later.
+
 **Rules**, at the bottom of the list or on any finding, opens the rules in the whole window: read them, turn them off, or change them for every module or just one. Back returns to the review you came from, where you left it.
 
 | State | Meaning |

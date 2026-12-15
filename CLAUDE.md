@@ -33,7 +33,7 @@ The **only** output of a review is the markdown file under `reviews/`. The maint
 
 ## The developer portal
 
-The review touches the Bitfocus developer portal only through the plugin's skills, in your logged-in Chrome:
+The review touches the Bitfocus developer portal only through the plugin's skills, in your logged-in Chrome. The review desk can also assign you (`app/src/engine/assign.ts`), but never approves or requests changes:
 
 - **`review-assign-reviewer`** assigns you as reviewer when a review starts. A batch assigns every module up front. It never takes over a module someone else holds.
 - **`review-submit`** delivers the review:
