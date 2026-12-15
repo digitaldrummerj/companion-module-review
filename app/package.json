@@ -9,6 +9,7 @@
   },
   "scripts": {
     "start": "npm run --silent build && node src/server/main.ts",
+    "start:network": "npm start -- --network",
     "build": "vite build --logLevel warn",
     "dev": "node --watch-path=src/server --watch-path=src/engine --watch-path=src/shared src/server/main.ts --no-open",
     "dev:web": "vite",

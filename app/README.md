@@ -15,6 +15,18 @@ npm start
 
 The page opens in your browser. Settings shows whether anything is missing. The address has a key in it, so other programs can't use the page; `npm start` shows it again.
 
+### From another device
+
+```bash
+npm run start:network
+```
+
+This does the same as `npm start`, and also answers other devices: over Tailscale, and on the network this computer is on (it listens on 0.0.0.0). It prints an address for each. Open one of those on the other device; the key in it is needed only once per browser.
+
+Whoever has such an address can use the app as you, which includes pushing a review, so keep it to yourself. Prefer the Tailscale address: Tailscale encrypts the connection, a local network doesn't.
+
+If the app is already running, stop it first with Ctrl+C. Only one can run at a time.
+
 ## A review
 
 1. **Pick a version** on the left. Modules are in the portal's order, oldest first.
@@ -61,7 +73,7 @@ Modules come from strangers, so:
 
 - Claude can only read the module, its template and the Companion base package. It can't run commands, change files or use the internet.
 - A build runs the module's code. It gets a throwaway copy, an empty home folder and none of your tokens. On macOS, a sandbox also keeps it away from your files, your keychain and other apps. On Windows and Linux there is no sandbox: turn building off in Settings if you don't want that. The app was only tried on macOS so far.
-- The server only answers on this computer, and only to a page that has the key.
+- The server only answers a page that has the key. With `npm start` it answers on this computer only, with `npm run start:network` also on the network.
 
 ## Working on the app
 

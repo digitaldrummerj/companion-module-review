@@ -4,6 +4,7 @@ import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { extname, join, normalize, sep } from 'node:path'
+import { ownAddresses } from './network.ts'
 
 export class HttpError extends Error {
 	readonly status: number
@@ -35,8 +36,10 @@ export class App {
 	private readonly webDir: string
 	private readonly key: Buffer
 	private readonly rawKey: string
+	/** Names other devices may use for this computer. Not set: only this computer can connect. */
+	private names: string[] | undefined
 
-	/** key: only the page that was opened with it can use the server, no other program on this computer. */
+	/** key: only a page that was opened with it can use the server, no other program or device. */
 	constructor(webDir: string, key: string) {
 		this.webDir = webDir
 		this.key = digest(key)
@@ -55,7 +58,9 @@ export class App {
 		for (const r of this.listeners) r.write(`data: ${JSON.stringify(event)}\n\n`)
 	}
 
-	listen(port: number): Promise<Server> {
+	/** names: also answers other devices on the network, at this computer's addresses and these names. */
+	listen(port: number, names?: string[]): Promise<Server> {
+		this.names = names
 		const server = createServer((req, res) => void this.handle(req, res, port))
 		const beat = setInterval(() => {
 			for (const r of this.listeners) r.write(': still here\n\n')
@@ -63,22 +68,22 @@ export class App {
 		server.on('close', () => clearInterval(beat))
 		return new Promise((resolve, reject) => {
 			server.once('error', reject)
-			// Only this computer can connect.
-			server.listen(port, '127.0.0.1', () => resolve(server))
+			server.listen(port, names ? '0.0.0.0' : '127.0.0.1', () => resolve(server))
 		})
 	}
 
 	private async handle(req: IncomingMessage, res: ServerResponse, port: number): Promise<void> {
 		try {
-			const own = new Set([`127.0.0.1:${port}`, `localhost:${port}`])
+			const hosts = ['127.0.0.1', 'localhost', ...(this.names ? [...ownAddresses(), ...this.names] : [])]
+			const own = new Set(hosts.map((h) => `${h}:${port}`))
 			// Another website in the same browser must not be able to use this server.
-			if (!own.has(req.headers.host ?? '')) throw new HttpError(403, 'Open the app at http://127.0.0.1')
+			if (!own.has(req.headers.host?.toLowerCase() ?? '')) throw new HttpError(403, 'Open the app with an address that it shows when it starts')
 			const origin = req.headers.origin
-			if (origin && !own.has(origin.replace(/^http:\/\//, ''))) throw new HttpError(403, 'Requests from other websites are not allowed')
+			if (origin && !own.has(origin.toLowerCase().replace(/^http:\/\//, ''))) throw new HttpError(403, 'Requests from other websites are not allowed')
 			const url = new URL(req.url ?? '/', `http://${req.headers.host}`)
 			if (!url.pathname.startsWith('/api/')) return this.file(url.pathname, res)
 			// Lets `npm start` find out whether the program on this port is really this app.
-			if (url.pathname === '/api/hello') return json(res, 200, { answer: answerTo(url.searchParams.get('challenge') ?? '', this.rawKey, port) })
+			if (url.pathname === '/api/hello') return json(res, 200, { answer: answerTo(url.searchParams.get('challenge') ?? '', this.rawKey, port), network: !!this.names })
 			// The browser can't send a header with the event stream, so that one has it in the address.
 			const given = url.pathname === '/api/events' ? url.searchParams.get('key') : req.headers['x-review-key']
 			if (typeof given !== 'string' || !timingSafeEqual(digest(given), this.key)) throw new HttpError(401, 'Open the app with the address that `npm start` shows')
