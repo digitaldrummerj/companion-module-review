@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { severityInfo } from '../shared/types.ts'
 import type { AppSettings, CodeLocation, Finding, PlanUsage, PriorFinding, Review, RunStep, Scope } from '../shared/types.ts'
 import { FOLLOW_UP_SCHEMA, MERGE_SCHEMA, PASS_SCHEMA, VERIFY_SCHEMA, applyMerge, applyVerdict, followUpPrompt, mergePrompt, passPrompt, readPassAnswer, verifyPrompt } from './ai.ts'
+import type { AssignResult } from './assign.ts'
 import type { FollowUpAnswer, MergeAnswer, ModuleContext, PassAnswer, VerifyAnswer } from './ai.ts'
 import { basePackage } from './basepackage.ts'
 import { buildModule, checkTemplate, findingsFromHits, readFacts, refineHits } from './checks.ts'
@@ -40,6 +41,8 @@ export interface RunnerOptions {
 	onUsage?: (usage: PlanUsage) => void
 	/** Port of this app's server, kept out of reach of the modules it builds. */
 	appPort?: number
+	/** Makes you the reviewer in the portal. */
+	assign?: (module: string, signal: AbortSignal, onActivity: (text: string) => void) => Promise<AssignResult>
 	/** For tests. */
 	claudeCommand?: string
 	versions?: (module: string) => Promise<PortalVersion[]>
@@ -48,13 +51,17 @@ export interface RunnerOptions {
 }
 
 /** A step's message, and what it adds to the review. Both are saved together with "done". */
-type StepResult = string | { message: string; save: (review: Review) => void }
+type StepResult = string | { message: string; status?: 'skipped'; save: (review: Review) => void }
 
 const now = () => new Date().toISOString()
 
 export class Runner {
 	private readonly o: RunnerOptions
 	private readonly active = new Map<string, AbortController>()
+	/** The review that is being assigned to you. Never more than one: there is one browser. */
+	private claiming: { id: string; controller: AbortController } | undefined
+	/** Reviews that ran into the plan's limit, with the message about it. */
+	private readonly limited = new Map<string, string>()
 	private readonly calls: Limiter
 	private pumping = false
 
@@ -76,7 +83,8 @@ export class Runner {
 		return this.active.size
 	}
 
-	start(input: { module: string; tag: string; scope: Scope }): Review {
+	/** assign: first makes you the reviewer in the portal. */
+	start(input: { module: string; tag: string; scope: Scope; assign?: boolean }): Review {
 		const module = assertModuleName(input.module.replace(/^companion-module-/, ''))
 		const tag = assertTag(input.tag)
 		const busy = this.o.store.all().find((r) => r.module === module && sameTag(r.tag, tag) && (r.runStatus === 'queued' || r.runStatus === 'running'))
@@ -92,7 +100,7 @@ export class Runner {
 			createdAt: at,
 			updatedAt: at,
 			runStatus: 'queued',
-			steps: [{ id: 'module', label: 'Get the module', status: 'waiting' }],
+			steps: [...(input.assign ? [{ id: 'assign', label: ASSIGN, status: 'waiting' as const }] : []), { id: 'module', label: 'Get the module', status: 'waiting' }],
 			warnings: [],
 			findings: [],
 			assumptions: [],
@@ -122,7 +130,7 @@ export class Runner {
 	}
 
 	stop(id: string): void {
-		const controller = this.active.get(id)
+		const controller = this.claiming?.id === id ? this.claiming.controller : this.active.get(id)
 		if (controller) controller.abort()
 		else if (this.o.store.need(id).runStatus === 'queued') {
 			this.o.store.update(id, (r) => {
@@ -131,8 +139,75 @@ export class Runner {
 		}
 	}
 
-	stopAll(): void {
+	/** why: shown with the reviews that didn't start yet. */
+	stopAll(why?: string): void {
+		this.hold(why)
+		this.claiming?.controller.abort()
 		for (const c of this.active.values()) c.abort()
+	}
+
+	resumeAll(): void {
+		for (const r of this.o.store.all().sort((a, b) => a.createdAt.localeCompare(b.createdAt))) if (r.runStatus === 'stopped') this.resume(r.id)
+	}
+
+	/** Takes back the reviews that didn't start yet. */
+	private hold(why?: string): void {
+		for (const r of this.o.store.all()) {
+			if (r.runStatus !== 'queued' || r.id === this.claiming?.id) continue
+			this.o.store.update(r.id, (x) => {
+				x.runStatus = 'stopped'
+				x.runError = why
+			})
+		}
+	}
+
+	/**
+	 * Assigns the next waiting review to you. Runs ahead of the reviews themselves, so nobody else
+	 * picks up a module that is still waiting for its turn here.
+	 */
+	private claim(): void {
+		if (this.claiming || !this.o.assign) return
+		const next = this.o.store
+			.all()
+			.filter((r) => r.runStatus === 'queued' && r.steps.some((s) => s.id === 'assign' && s.status === 'waiting'))
+			.sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]
+		if (!next) return
+		const { id, module } = next
+		const controller = new AbortController()
+		this.claiming = { id, controller }
+		const work = async (activity: (text: string) => void): Promise<StepResult> => {
+			const a = await this.o.assign!(module, controller.signal, activity).catch((e: Error): AssignResult => {
+				if (controller.signal.aborted || e instanceof StoppedError || e instanceof PlanLimitError) throw e
+				return { outcome: 'failed', reviewer: null, problem: e.message }
+			})
+			if (a.outcome === 'assigned') return 'Assigned to you'
+			if (a.outcome === 'already-yours') return 'Already yours'
+			// Not being assigned is no reason to leave a module unreviewed.
+			if (a.outcome === 'failed') return { message: `You weren't assigned: ${a.problem ?? 'no reason given'}`, status: 'skipped', save: () => {} }
+			return {
+				message: `${a.reviewer ?? 'Someone else'} is the reviewer`,
+				status: 'skipped',
+				save: (r) => {
+					r.runStatus = 'failed'
+					r.runError = `${a.reviewer ?? 'Someone else'} is already the reviewer of this module, so it wasn't reviewed. Discard this review, or resume it to review the module anyway.`
+				},
+			}
+		}
+		void this.step(id, 'assign', work)
+			.catch((e: Error) => {
+				const limit = this.limited.get(id)
+				this.limited.delete(id)
+				this.o.store.update(id, (r) => {
+					r.runStatus = 'stopped'
+					r.runError = limit ?? (controller.signal.aborted ? undefined : e.message)
+					for (const s of r.steps) if (s.id === 'assign') Object.assign(s, { status: 'waiting', message: undefined, activity: undefined })
+				})
+				if (limit) this.hold(limit)
+			})
+			.finally(() => {
+				this.claiming = undefined
+				this.pump()
+			})
 	}
 
 	/** Starts waiting reviews, oldest first. Two versions of one module share a folder, so never both at once. */
@@ -140,9 +215,10 @@ export class Runner {
 		if (this.pumping) return
 		this.pumping = true
 		try {
+			this.claim()
 			const queued = this.o.store
 				.all()
-				.filter((r) => r.runStatus === 'queued')
+				.filter((r) => r.runStatus === 'queued' && !r.steps.some((s) => s.id === 'assign' && (s.status === 'waiting' || s.status === 'running')))
 				.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 			for (const r of queued) {
 				if (this.active.size >= Math.max(1, this.o.settings().parallelReviews)) break
@@ -177,11 +253,15 @@ export class Runner {
 		} catch (e) {
 			if (!store.get(id)) return
 			const stopped = signal.aborted || e instanceof StoppedError
+			const limit = this.limited.get(id)
+			this.limited.delete(id)
 			store.update(id, (r) => {
-				r.runStatus = stopped ? 'stopped' : 'failed'
-				r.runError = stopped ? undefined : (e as Error).message
+				r.runStatus = stopped || limit ? 'stopped' : 'failed'
+				r.runError = stopped ? undefined : (limit ?? (e as Error).message)
 				for (const s of r.steps) if (s.status === 'running') s.status = 'waiting'
 			})
+			// The others would only run into it too.
+			if (limit && !stopped) this.hold(limit)
 		}
 	}
 
@@ -253,6 +333,7 @@ export class Runner {
 					if (current.status !== 'PENDING') r.warnings.push(`The portal shows ${tag} as ${current.status.toLowerCase()}, not as waiting for review.`)
 					if (earlier) r.followUp ??= { file: earlier.path.split('/')[1]!, tag: earlier.tag, date: earlier.at.slice(0, 10), verdict: '❌ Changes Required', findings: [] }
 					const plan: [string, string][] = [
+						...(r.steps.some((s) => s.id === 'assign') ? [['assign', ASSIGN] as [string, string]] : []),
 						['module', 'Get the module'],
 						['template', 'Compare with the template'],
 						['build', 'Build, lint and test'],
@@ -484,9 +565,16 @@ export class Runner {
 			this.o.store.update(id, (r) => {
 				if (typeof result !== 'string') result.save(r)
 				const s = r.steps.find((x) => x.id === step)
-				if (s) Object.assign(s, { status: 'done', finishedAt: now(), message: typeof result === 'string' ? result : result.message, activity: undefined })
+				if (s)
+					Object.assign(s, {
+						status: typeof result === 'string' ? 'done' : (result.status ?? 'done'),
+						finishedAt: now(),
+						message: typeof result === 'string' ? result : result.message,
+						activity: undefined,
+					})
 			})
 		} catch (e) {
+			if (e instanceof PlanLimitError) this.limited.set(id, e.message)
 			if (!(e instanceof StoppedError)) this.setStep(id, step, { status: 'failed', finishedAt: now(), message: (e as Error).message, activity: undefined })
 			throw e
 		}
@@ -635,6 +723,7 @@ export class Runner {
 	}
 }
 
+const ASSIGN = 'Assign you in the portal'
 const BUILD_CHECKS = ['BUILD-INSTALL', 'BUILD-PACKAGE', 'LINT', 'TEST-FAIL']
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
 

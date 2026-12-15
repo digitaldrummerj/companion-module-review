@@ -3,6 +3,8 @@ import { existsSync, lstatSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { applyMerge } from '../src/engine/ai.ts'
+import type { AssignResult } from '../src/engine/assign.ts'
+import { PlanLimitError } from '../src/engine/claude.ts'
 import type { PortalVersion } from '../src/engine/portal.ts'
 import { baseline, checkoutModule, knownTagCommit, quote } from '../src/engine/repo.ts'
 import { Runner } from '../src/engine/runner.ts'
@@ -126,9 +128,12 @@ test('a review that failed or was closed goes on where it stopped', { skip: !can
 	try {
 		const first = w.open()
 		const { id } = first.runner.start({ module: 'acme-box', tag: 'v1.1.0', scope: 'tag' })
+		const next = first.runner.start({ module: 'next-box', tag: 'v1.1.0', scope: 'tag' })
 		const failed = await until(first.store, id, ended)
-		assert.equal(failed.runStatus, 'failed')
+		assert.equal(failed.runStatus, 'stopped')
 		assert.match(failed.runError!, /plan's limit is reached/)
+		const held = first.store.need(next.id)
+		assert.deepEqual([held.runStatus, held.runError], ['stopped', failed.runError], 'the next one would only run into the limit too')
 		assert.ok(!existsSync(join(w.paths.reviews, 'acme-box')), 'no file for an unfinished review')
 		const before = w.calls()
 		assert.equal(before.filter((c) => c === 'Behaviour').length, 1, 'a reached limit is not tried again')
@@ -147,6 +152,78 @@ test('a review that failed or was closed goes on where it stopped', { skip: !can
 		assert.ok(!after.includes('Connection'), 'finished passes are not repeated')
 		assert.equal(after.filter((c) => c === 'Behaviour').length, 1)
 		assert.equal(r.findings.filter((f) => f.title === 'Deleted connections keep polling').length, 1, 'no doubled findings')
+	} finally {
+		w.remove()
+	}
+})
+
+/** Reviews that end right after they were assigned, because the portal doesn't know the version. */
+function assignOnly(assign: (module: string, signal: AbortSignal) => Promise<AssignResult>) {
+	const w = tempWorkspace()
+	const store = new ReviewStore(w.paths.data)
+	const runner = new Runner({ paths: w.paths, store, settings: () => DEFAULT_SETTINGS, versions: async () => [], assign })
+	const start = (module: string) => runner.start({ module, tag: 'v1.0.0', scope: 'tag', assign: true }).id
+	const step = (id: string) => store.need(id).steps.find((s) => s.id === 'assign')!
+	return { ...w, store, runner, start, step }
+}
+const result = (outcome: AssignResult['outcome'], reviewer: string | null = null, problem: string | null = null): AssignResult => ({ outcome, reviewer, problem })
+
+test('several reviews: each is assigned first, one at a time, and a module of someone else is left alone', async () => {
+	let open = 0
+	const order: string[] = []
+	const w = assignOnly(async (module) => {
+		order.push(module)
+		assert.equal(++open, 1, 'one browser')
+		await new Promise((r) => setTimeout(r, 20))
+		open--
+		return module === 'b-box' ? result('someone-else', 'jdoe') : module === 'c-box' ? result('failed', null, 'The browser is closed.') : result('assigned', 'me')
+	})
+	try {
+		const [a, b, c] = ['a-box', 'b-box', 'c-box'].map(w.start) as [string, string, string]
+		await Promise.all([a, b, c].map((id) => until(w.store, id, ended)))
+		assert.deepEqual(order, ['a-box', 'b-box', 'c-box'])
+		assert.deepEqual([w.step(a).status, w.step(a).message], ['done', 'Assigned to you'])
+		assert.match(w.store.need(a).runError!, /no version/, 'assigned, then reviewed')
+		assert.deepEqual([w.step(b).status, w.store.need(b).steps[1]!.status], ['skipped', 'waiting'])
+		assert.match(w.store.need(b).runError!, /jdoe is already the reviewer/)
+		assert.match(w.step(c).message!, /The browser is closed/)
+		assert.match(w.store.need(c).runError!, /no version/, 'reviewed although the assignment failed')
+		// Asked for explicitly, it's reviewed anyway.
+		w.runner.resume(b)
+		assert.match((await until(w.store, b, ended)).runError!, /no version/)
+		assert.equal(order.length, 3)
+	} finally {
+		w.remove()
+	}
+})
+
+test('stopping all, the plan limit while assigning, and resuming all', async () => {
+	let mode: 'wait' | 'limit' | 'ok' = 'wait'
+	const w = assignOnly(async (_module, signal) => {
+		if (mode === 'limit') throw new PlanLimitError("Your Claude plan's limit is reached.")
+		if (mode === 'wait') await new Promise((_r, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))))
+		return result('assigned', 'me')
+	})
+	const state = (id: string) => [w.store.need(id).runStatus, w.step(id).status, w.store.need(id).runError]
+	try {
+		const ids = ['a-box', 'b-box', 'c-box'].map(w.start)
+		w.runner.stopAll()
+		for (const id of ids) {
+			await until(w.store, id, ended)
+			assert.deepEqual(state(id), ['stopped', 'waiting', undefined])
+		}
+		mode = 'limit'
+		w.runner.resumeAll()
+		for (const id of ids) {
+			await until(w.store, id, ended)
+			assert.deepEqual(state(id), ['stopped', 'waiting', "Your Claude plan's limit is reached."])
+		}
+		mode = 'ok'
+		w.runner.resumeAll()
+		for (const id of ids) {
+			assert.match((await until(w.store, id, ended)).runError!, /no version/)
+			assert.equal(w.step(id).status, 'done')
+		}
 	} finally {
 		w.remove()
 	}
