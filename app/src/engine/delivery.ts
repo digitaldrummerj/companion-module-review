@@ -129,7 +129,7 @@ export async function commitAndPush(paths: Paths, store: ReviewStore, id: string
 		const committedTracker = await git(paths.root, ['show', `HEAD:${tracker}`])
 		const row = { sent: true, module: review.module, tag: review.tag, date: review.createdAt.slice(0, 10), file: `${review.module}/${review.fileName}` }
 		for (const [path, text] of [
-			[file, renderReview(review, paths.rules)],
+			[file, renderReview(review)],
 			[tracker, withRow(committedTracker, row)],
 		] as const) {
 			const blob = (await git(paths.root, ['hash-object', '-w', '--stdin'], { input: text })).trim()

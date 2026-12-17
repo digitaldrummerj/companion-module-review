@@ -69,10 +69,8 @@ export interface RuleSections {
 }
 
 export interface Rule {
-	/** Path under rules/ without the number and .md, e.g. "lifecycle/destroy-stops-everything". Settings and reviews use it. */
+	/** Path under rules/ without .md, e.g. "lifecycle/destroy-stops-everything". */
 	id: string
-	/** From the start of the file name, e.g. "001". */
-	number: string
 	category: string
 	title: string
 	/** "varies": the check (script or AI) decides each time. */

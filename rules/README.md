@@ -2,9 +2,7 @@
 
 Each file here is one rule: what it looks for, what bad and good look like, and how to fix it. The review app reads these files, so changing a rule means editing its file.
 
-The file name starts with the rule's number, for example `lifecycle/001-destroy-stops-everything.md`. A number is never used twice and never changes, also not when a rule is removed.
-
-A rule's id is its path without the number and `.md`: `lifecycle/destroy-stops-everything`. Settings and reviews use the id.
+A rule's id is its path without `.md`, for example `lifecycle/destroy-stops-everything`.
 
 ## A rule file
 
@@ -67,6 +65,6 @@ The app's Rules page and the Drop menu of a finding write these files for you.
 
 ## Adding a rule
 
-1. Create the file. Copy a similar one, and give it the next number after the highest one in all folders.
-2. Run `npm test` in `app/`. It reports mistakes in rule files, also a number that is taken.
+1. Create the file. Copy a similar one.
+2. Run `npm test` in `app/`. It reports mistakes in rule files.
 3. If a script should check it, the script result must be named in `from`.

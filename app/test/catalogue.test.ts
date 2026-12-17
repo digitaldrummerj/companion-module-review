@@ -4,7 +4,6 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { loadGroups, loadRules, loadSettings } from '../src/engine/rules.ts'
-import type { Rule } from '../src/shared/types.ts'
 
 const rulesDir = join(import.meta.dirname, '../../rules')
 const rules = loadRules(rulesDir)
@@ -15,16 +14,6 @@ test('every rule is documented', () => {
 		assert.ok(r.sections.good, `${r.file} needs "## Good"`)
 		if (r.check !== 'ai') continue
 		assert.ok(r.sections.bad || r.sections.notAFinding || r.sections.howToCheck, `${r.file} needs an example or guidance for the AI`)
-	}
-})
-
-test('every rule has a number and a name of its own', () => {
-	const next = Math.max(...rules.map((r) => Number(r.number))) + 1
-	for (const [what, of] of [
-		['number', (r) => r.number],
-		['name', (r) => r.id],
-	] as [string, (r: Rule) => string][]) {
-		for (const same of Object.values(Object.groupBy(rules, of))) assert.equal(same!.length, 1, `${same!.map((r) => r.file).join(' and ')} have the same ${what}. The next free number is ${next}`)
 	}
 })
 

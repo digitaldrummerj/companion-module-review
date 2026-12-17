@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { matchesGlob, parseRule, parseSettings, resolveRules, ruleForCheck } from '../src/engine/rules.ts'
 import { inRange } from '../src/shared/versions.ts'
 
-const rule = (front: string, body = '') => parseRule('rules/cat/012-name.md', `---\n${front}\n---\n${body}`)
+const rule = (front: string, body = '') => parseRule('cat/name', 'rules/cat/name.md', `---\n${front}\n---\n${body}`)
 const none = { rules: {}, dismissed: [] }
 const target = {
 	facts: { language: 'TS' as const, apiLevel: '2.1', baseVersion: '2.1.3', protocols: ['TCP'] },
@@ -28,7 +28,6 @@ test('version ranges', () => {
 
 test('a rule file is parsed into its settings and sections', () => {
 	const r = rule('title: Stops everything\nseverity: high\ncheck: ai\ngroup: lifecycle\napplies: { api: ">=1.0" }', '## Bad\n\n```ts\n## not a heading\n```\n\n## Good\n\nfine\n')
-	assert.deepEqual([r.number, r.id, r.file], ['012', 'cat/name', 'rules/cat/012-name.md'])
 	assert.equal(r.severity, 'high')
 	assert.equal(r.covers, 'changed')
 	assert.match(r.sections.bad!, /## not a heading/)
@@ -36,9 +35,8 @@ test('a rule file is parsed into its settings and sections', () => {
 })
 
 test('mistakes in a rule file are reported with the file name', () => {
-	assert.throws(() => rule('title: x\nseverity: huge\ncheck: ai\ngroup: a'), /rules\/cat\/012-name\.md: severity "huge"/)
+	assert.throws(() => rule('title: x\nseverity: huge\ncheck: ai\ngroup: a'), /rules\/cat\/name\.md: severity "huge"/)
 	assert.throws(() => rule('title: x\nseverity: high\ncheck: ai'), /needs a group/)
-	assert.throws(() => parseRule('rules/cat/name.md', ''), /rules\/cat\/name\.md: the file name needs a number/)
 	assert.throws(() => rule('title: x\nseverity: high\ncheck: script'), /needs "from"/)
 	assert.throws(() => rule('title: x\nseverity: high\ncheck: ai\ngroup: a\nseverty: high'), /unknown setting "severty"/)
 	assert.throws(() => rule('title: x\nseverity: high\ncheck: ai\ngroup: a', '## Good stuff\n'), /unknown section/)

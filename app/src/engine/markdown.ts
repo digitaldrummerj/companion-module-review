@@ -4,7 +4,6 @@ import { applyFixes } from 'markdownlint'
 import { lint } from 'markdownlint/sync'
 import { SEVERITIES, severityInfo } from '../shared/types.ts'
 import type { Assumption, Evidence, Finding, LintIssue, Review, Severity } from '../shared/types.ts'
-import { rulePaths } from './rules.ts'
 
 const BLANK = /\n{3,}/g
 
@@ -44,10 +43,9 @@ function evidenceBlock(e: Evidence): string {
 	return fence(note + e.code, language)
 }
 
-function sourceLine(f: Finding, rules: Map<string, string>): string {
+function sourceLine(f: Finding): string {
 	if (f.source.label) return f.source.label
-	const file = rules.get(f.ruleId)
-	const rule = file ? `[${f.ruleId}](../../${file})` : f.ruleId
+	const rule = `[${f.ruleId}](../../rules/${f.ruleId}.md)`
 	switch (f.source.kind) {
 		case 'script':
 			return `🤖 ${rule} (scripted check)`
@@ -90,13 +88,13 @@ function resolveLinks(text: string, review: Review, ids: Map<string, string>): s
 	})
 }
 
-function findingBlock(f: Finding, review: Review, ids: Map<string, string>, rules: Map<string, string>): string {
+function findingBlock(f: Finding, review: Review, ids: Map<string, string>): string {
 	const head = `### ${ids.get(f.uid)}: ${f.title}`
 	if (f.body !== undefined) return `${head}\n\n${f.body}`
 	const blocking = severityInfo(f.severity).blocking
 	const assumptions = review.assumptions.map((a, i) => (a.findings.includes(f.uid) ? `A${i + 1}` : '')).filter(Boolean)
 	const meta = [
-		`- **Source:** ${sourceLine(f, rules)}`,
+		`- **Source:** ${sourceLine(f)}`,
 		f.classification && `- **Classification:** ${CLASSIFICATION[f.classification]}`,
 		f.locations.length > 0 && `- **File:** ${sourceLinks(f, review.facts?.sourceLinkBase)}`,
 		assumptions.length > 0 && `- **Assumptions:** [${assumptions.join(', ')}](#-assumptions-to-confirm)`,
@@ -160,8 +158,7 @@ function metaTable(review: Review): string {
 	return ['| Field | Value |', '| --- | --- |', ...rows.filter(([, v]) => v).map(([k, v]) => `| **${k}** | ${cell(v as string)} |`)].join('\n')
 }
 
-export function renderReview(review: Review, rulesDir: string): string {
-	const rules = rulePaths(rulesDir)
+export function renderReview(review: Review): string {
 	const ids = findingIds(review.findings)
 	const open = review.findings.filter((f) => f.status === 'open')
 	const link = (f: Finding) => `[${ids.get(f.uid)}: ${f.title}](#${anchor(`${ids.get(f.uid)}: ${f.title}`)})`
@@ -201,7 +198,7 @@ export function renderReview(review: Review, rulesDir: string): string {
 		issues.length > 0 && `## 📋 Issues\n\n${issues.join('\n\n')}`,
 		...SEVERITIES.filter((s) => s.prefix).map((s) => {
 			const list = open.filter((f) => f.severity === s.id)
-			return list.length > 0 && `## ${s.heading}\n\n${list.map((f) => findingBlock(f, shown, ids, rules)).join('\n\n')}`
+			return list.length > 0 && `## ${s.heading}\n\n${list.map((f) => findingBlock(f, shown, ids)).join('\n\n')}`
 		}),
 		...(review.imported?.extraSections ?? []),
 		endNotes.length > 0 && `## 📝 Additional Notes\n\n${endNotes.join('\n')}`,

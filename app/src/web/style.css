@@ -1382,12 +1382,8 @@ dialog form > * + * {
 	color: inherit;
 	text-decoration: none;
 }
-.rules-list .rule-name {
+.rules-list li a > span:nth-child(2) {
 	flex: 1;
-}
-.rule-number {
-	color: var(--muted);
-	font-variant-numeric: tabular-nums;
 }
 .rules-list li a:hover {
 	background: var(--hover);
