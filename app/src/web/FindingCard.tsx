@@ -216,7 +216,7 @@ export function FindingCard({
 						{f.severity === 'note' && f.whyItHappens && (
 							<section>
 								<h4>Why it happens</h4>
-								<Markdown text={f.whyItHappens} />
+								{f.source.kind === 'script' ? <pre className="message">{f.whyItHappens}</pre> : <Markdown text={f.whyItHappens} />}
 							</section>
 						)}
 						{f.severity !== 'note' && (
