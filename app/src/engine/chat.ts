@@ -131,7 +131,7 @@ export class Chats {
 		answer.finishedAt = now()
 		if (this.o.store.get(id)) {
 			// Includes what Claude changed itself.
-			if (answer.status === 'done') c.seen = fingerprint(this.o.store.need(id))
+			if (answer.status === 'done') c.seen = fingerprint(this.o.store.need(id), this.o.paths.rules)
 			this.save(id)
 		}
 		this.running.delete(id)
@@ -159,7 +159,14 @@ export class Chats {
 
 		const call = (goOn: boolean, history = '') =>
 			chatWithClaude({
-				prompt: [history, (!goOn || c.seen !== fingerprint(review)) && reviewForClaude(review, goOn), question.about && `This is about ${question.about}`, question.text].filter(Boolean).join('\n\n'),
+				prompt: [
+					history,
+					(!goOn || c.seen !== fingerprint(review, this.o.paths.rules)) && reviewForClaude(review, this.o.paths.rules, goOn),
+					question.about && `This is about ${question.about}`,
+					question.text,
+				]
+					.filter(Boolean)
+					.join('\n\n'),
 				cwd,
 				extraDirs,
 				sessionId: c.sessionId!,
@@ -225,13 +232,13 @@ export class Chats {
 }
 
 const commitOf = (r: Review): string => r.facts?.reviewCommit ?? `refs/tags/${r.tag}`
-const fingerprint = (r: Review): string =>
+const fingerprint = (r: Review, rulesDir: string): string =>
 	createHash('sha256')
-		.update(`${renderReview(r)}\n${listFindings(r)}`)
+		.update(`${renderReview(r, rulesDir)}\n${listFindings(r)}`)
 		.digest('hex')
 
-const reviewForClaude = (r: Review, again: boolean): string =>
-	`${again ? 'The reviewer changed the review since you last saw it. This is how it is now' : 'This is the review'}:\n\n<review>\n${renderReview(r).trim()}\n</review>\n\nNames for the tools:\n${listFindings(r)}`
+const reviewForClaude = (r: Review, rulesDir: string, again: boolean): string =>
+	`${again ? 'The reviewer changed the review since you last saw it. This is how it is now' : 'This is the review'}:\n\n<review>\n${renderReview(r, rulesDir).trim()}\n</review>\n\nNames for the tools:\n${listFindings(r)}`
 
 function instructions(r: Review, rulesDir: string, context: string, base: string | null): string {
 	const shared = (name: string) => {

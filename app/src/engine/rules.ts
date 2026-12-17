@@ -18,10 +18,15 @@ const APPLIES_KEYS = new Set(['api', 'language', 'release', 'version', 'protocol
 
 export class RuleError extends Error {}
 
-export function parseRule(id: string, file: string, text: string): Rule {
+/** rules/lifecycle/001-destroy-stops-everything.md */
+const FILE = /^rules\/(.+)\/(\d{3,})-([^/]+)\.md$/
+
+export function parseRule(file: string, text: string): Rule {
 	const fail = (why: string): never => {
 		throw new RuleError(`${file}: ${why}`)
 	}
+	const [, folder, number, name] = FILE.exec(file) ?? fail('the file name needs a number of three digits first, like 001-name.md')
+	const id = `${folder}/${name}`
 	const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text)
 	if (!m) return fail('needs frontmatter between --- lines')
 	const front = (parseYaml(m[1]!) ?? {}) as Record<string, unknown>
@@ -63,6 +68,7 @@ export function parseRule(id: string, file: string, text: string): Rule {
 
 	return {
 		id,
+		number: number!,
 		category: id.split('/')[0]!,
 		title,
 		severity,
@@ -102,9 +108,9 @@ function parseSections(body: string, fail: (why: string) => never): RuleSections
 	return sections
 }
 
-/** Every rule under rules/, sorted by id. Folders starting with "_" and rules/modules are not rules. */
-export function loadRules(rulesDir: string): Rule[] {
-	const rules: Rule[] = []
+/** Every rule file, as "rules/<folder>/<file>". Folders starting with "_" and rules/modules are not rules. */
+function ruleFiles(rulesDir: string): string[] {
+	const files: string[] = []
 	const walk = (dir: string) => {
 		for (const entry of readdirSync(dir, { withFileTypes: true })) {
 			const full = join(dir, entry.name)
@@ -112,13 +118,28 @@ export function loadRules(rulesDir: string): Rule[] {
 				if (dir === rulesDir && (entry.name === 'modules' || entry.name.startsWith('_'))) continue
 				walk(full)
 			} else if (entry.name.endsWith('.md') && entry.name !== 'README.md') {
-				const id = relative(rulesDir, full).split(sep).join('/').slice(0, -3)
-				rules.push(parseRule(id, `rules/${id}.md`, readFileSync(full, 'utf8')))
+				files.push(`rules/${relative(rulesDir, full).split(sep).join('/')}`)
 			}
 		}
 	}
 	walk(rulesDir)
-	return rules.sort((a, b) => a.id.localeCompare(b.id))
+	return files
+}
+
+/** Every rule, sorted by id. */
+export const loadRules = (rulesDir: string): Rule[] =>
+	ruleFiles(rulesDir)
+		.map((file) => parseRule(file, readFileSync(join(rulesDir, file.slice('rules/'.length)), 'utf8')))
+		.sort((a, b) => a.id.localeCompare(b.id))
+
+/** The file of each rule, by its id. */
+export function rulePaths(rulesDir: string): Map<string, string> {
+	return new Map(
+		ruleFiles(rulesDir).flatMap((file): [string, string][] => {
+			const m = FILE.exec(file)
+			return m ? [[`${m[1]}/${m[3]}`, file]] : []
+		}),
+	)
 }
 
 export interface RuleGroup {

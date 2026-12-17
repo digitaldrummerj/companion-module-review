@@ -23,7 +23,7 @@ export function writeReviewFile(paths: Paths, store: ReviewStore, id: string, ov
 	const review = store.need(id)
 	if (!isWritten(review)) return review
 	const file = reviewPath(paths, review)
-	const text = renderReview(review)
+	const text = renderReview(review, paths.rules)
 	const lint = lintReview(text)
 	const onDisk = existsSync(file) ? readFileSync(file, 'utf8') : undefined
 	if (!overwrite && onDisk !== undefined && onDisk !== text && hash(onDisk) !== review.writtenHash) {

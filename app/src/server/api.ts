@@ -235,7 +235,7 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 		if (chats.answering(r.id)) throw new HttpError(409, 'Claude is still answering you. Stop that first')
 		await discardReview(paths, store, r.id)
 	})
-	app.on('GET', '/api/reviews/:id/markdown', ({ params }) => ({ markdown: renderReview(editable(params.id!)) }))
+	app.on('GET', '/api/reviews/:id/markdown', ({ params }) => ({ markdown: renderReview(editable(params.id!), paths.rules) }))
 	app.on('POST', '/api/reviews/:id/file', ({ params, body }) => {
 		editable(params.id!)
 		return view(body.use === 'file' ? loadReviewFile(paths, store, params.id!) : writeReviewFile(paths, store, params.id!, true))

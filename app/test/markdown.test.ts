@@ -5,6 +5,8 @@ import { test } from 'node:test'
 import { anchor, findingIds, lintReview, parseReview, renderReview, splitBody } from '../src/engine/markdown.ts'
 import type { Finding, Review } from '../src/shared/types.ts'
 
+const rulesDir = join(import.meta.dirname, '../../rules')
+
 const finding = (over: Partial<Finding>): Finding => ({
 	uid: over.title ?? 'x',
 	ruleId: 'lifecycle/destroy-stops-everything',
@@ -51,7 +53,7 @@ test('a review has the sections in order and passes the lint rules', () => {
 		],
 		{ assumptions: [{ uid: 'a', text: 'Companion | does x', basedOn: 'nothing', findings: ['Minor thing'] }] },
 	)
-	const md = renderReview(r)
+	const md = renderReview(r, rulesDir)
 	assert.deepEqual(lintReview(md), [])
 	assert.match(md, /## Verdict: ❌ Changes Required/)
 	assert.ok(!md.includes('dropped one'))
@@ -60,12 +62,13 @@ test('a review has the sections in order and passes the lint rules', () => {
 		['Verdict: ❌ Changes Required', '❓ Assumptions', '📋 Issues', '🔴 Critical', '🟢 Low', '📝 Additional Notes', '❓ Assumptions to Confirm'],
 	)
 	assert.match(md, /- \[ \] \[C1: Old `clearIdleTimer\(\)` call — gone\]\(#c1-old-clearidletimer-call--gone\)/)
-	assert.match(md, /\[lifecycle\/destroy-stops-everything\]\(\.\.\/\.\.\/rules\/lifecycle\/destroy-stops-everything\.md\) — verified/)
+	assert.match(md, /\[lifecycle\/destroy-stops-everything\]\(\.\.\/\.\.\/rules\/lifecycle\/001-destroy-stops-everything\.md\) — verified/)
+	assert.match(renderReview(review([finding({ ruleId: 'lifecycle/gone' })]), rulesDir), /🔎 lifecycle\/gone — verified/, 'no link to a rule that was removed')
 	assert.match(md, /Companion \\\| does x/)
 })
 
 test('without blocking findings the review is approved, and assumptions go when nothing needs them', () => {
-	const md = renderReview(review([finding({ severity: 'medium', status: 'dropped', title: 'a' })], { assumptions: [{ uid: 'a', text: 'x', basedOn: 'y', findings: ['a'] }] }))
+	const md = renderReview(review([finding({ severity: 'medium', status: 'dropped', title: 'a' })], { assumptions: [{ uid: 'a', text: 'x', basedOn: 'y', findings: ['a'] }] }), rulesDir)
 	assert.match(md, /## Verdict: ✅ Approved/)
 	assert.ok(!md.includes('Assumptions'))
 })
@@ -105,7 +108,7 @@ test('recent reviews can be opened, and dropping a finding renumbers the links t
 			continue
 		}
 		assert.deepEqual([...findingIds(p.findings).values()].sort(), [...text.matchAll(/^### ((?:NR|C|H|M|L|N)\d+): /gm)].map((m) => m[1]).sort(), file)
-		const back = renderReview(review(p.findings, { imported: { title: p.title, meta: p.meta, extraSections: p.extraSections }, assumptions: p.assumptions }))
+		const back = renderReview(review(p.findings, { imported: { title: p.title, meta: p.meta, extraSections: p.extraSections }, assumptions: p.assumptions }), rulesDir)
 		assert.equal(/Verdict: ✅/.test(back), /Verdict: ✅/.test(text), file)
 		const anchors = new Set([...back.matchAll(/^#+ (.+)$/gm)].map((m) => anchor(m[1]!)))
 		for (const m of back.matchAll(/\]\(#([^)]+)\)/g)) assert.ok(anchors.has(m[1]!), `${file}: broken link #${m[1]}`)
