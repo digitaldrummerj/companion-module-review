@@ -98,12 +98,12 @@ export function RulesPage({ ruleId, back, backTo }: { ruleId: string; back: stri
 	const { data, error, reload } = useLive<RulesAnswer>(`/api/rules${module ? `?module=${encodeURIComponent(module)}` : ''}`, (e) => e.type === 'rules')
 	const groups = useMemo(() => {
 		const words = search.toLowerCase().split(/\s+/).filter(Boolean)
-		const found = (data?.rules ?? []).filter((r) => words.every((w) => `${r.id} ${r.title}`.toLowerCase().includes(w)))
+		const found = (data?.rules ?? []).filter((r) => words.every((w) => `${r.file} ${r.id} ${r.title}`.toLowerCase().includes(w))).sort((a, b) => Number(a.number) - Number(b.number))
 		const order = Object.keys(CATEGORIES)
 		return Object.entries(Object.groupBy(found, (r) => r.category)).sort(([a], [b]) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99)) as [string, EffectiveRule[]][]
 	}, [data, search])
 	const rule = data?.rules.find((r) => r.id === ruleId)
-	useTitle(rule?.title ?? 'Rules', 'rules')
+	useTitle(rule ? `${rule.number} ${rule.title}` : 'Rules', 'rules')
 	// A rule opened from a finding can be far down the list.
 	const list = useRef<HTMLElement>(null)
 	useEffect(() => {
@@ -128,7 +128,7 @@ export function RulesPage({ ruleId, back, backTo }: { ruleId: string; back: stri
 				</label>
 				<label className="search">
 					<span className="sr">Find a rule</span>
-					<input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a rule" />
+					<input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Number, title or file name" />
 				</label>
 			</header>
 			<nav className="rules-list" aria-label="Rules" ref={list}>
@@ -141,7 +141,8 @@ export function RulesPage({ ruleId, back, backTo }: { ruleId: string; back: stri
 								<li key={r.id}>
 									<a href={link('rules', ...r.id.split('/'))} aria-current={r.id === ruleId ? 'page' : undefined} className={r.on ? undefined : 'off'}>
 										<span className={`key sev-${r.severity}`} aria-hidden="true" />
-										<span>{r.title}</span>
+										<span className="rule-number">{r.number}</span>
+										<span className="rule-name">{r.title}</span>
 										{!r.on && <small>Off</small>}
 										{r.on && r.settingFrom && <small>Changed</small>}
 									</a>
@@ -170,7 +171,9 @@ export function RulesPage({ ruleId, back, backTo }: { ruleId: string; back: stri
 					<button type="button" className="quiet all-rules" onClick={() => go('/rules')}>
 						All rules
 					</button>
-					<h2 className="rule-title">{rule.title}</h2>
+					<h2 className="rule-title">
+						<span className="rule-number">{rule.number}</span> {rule.title}
+					</h2>
 					<p className="finding-meta">
 						{rule.severity === 'varies' ? null : <FindingKey severity={rule.severity} id={label(rule.severity)} />}
 						{rule.severity === 'varies' && <span>{label('varies')}</span>}

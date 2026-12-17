@@ -37,7 +37,7 @@ Same as `npm start`, but it listens on 0.0.0.0. Open one of the printed addresse
 
 **Resume all** shows up above the list when more than one review stopped or failed, and goes on with all of them. Finished steps are kept. Reviews also fail when the module templates are out of date. Then the button updates the templates first. The same button is in the settings, next to the one that only updates them. Templates are never updated while a review runs.
 
-**Rules**, at the bottom of the list or on any finding, opens the rules in the whole window: read them, turn them off, or change them for every module or just one. Back returns to the review you came from, where you left it.
+**Rules**, at the bottom of the list or on any finding, opens the rules in the whole window: read them, turn them off, or change them for every module or just one. Each rule has a number, which is also the start of its file name. Search by number, title or file name. Back returns to the review you came from, where you left it.
 
 | State | Meaning |
 | --- | --- |
