@@ -98,7 +98,7 @@ export function RulesPage({ ruleId, back, backTo }: { ruleId: string; back: stri
 	const { data, error, reload } = useLive<RulesAnswer>(`/api/rules${module ? `?module=${encodeURIComponent(module)}` : ''}`, (e) => e.type === 'rules')
 	const groups = useMemo(() => {
 		const words = search.toLowerCase().split(/\s+/).filter(Boolean)
-		const found = (data?.rules ?? []).filter((r) => words.every((w) => `${r.id} ${r.title}`.toLowerCase().includes(w)))
+		const found = (data?.rules ?? []).filter((r) => words.every((w) => `${r.file} ${r.title}`.toLowerCase().includes(w)))
 		const order = Object.keys(CATEGORIES)
 		return Object.entries(Object.groupBy(found, (r) => r.category)).sort(([a], [b]) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99)) as [string, EffectiveRule[]][]
 	}, [data, search])
@@ -128,7 +128,7 @@ export function RulesPage({ ruleId, back, backTo }: { ruleId: string; back: stri
 				</label>
 				<label className="search">
 					<span className="sr">Find a rule</span>
-					<input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a rule" />
+					<input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Title or file name" />
 				</label>
 			</header>
 			<nav className="rules-list" aria-label="Rules" ref={list}>
