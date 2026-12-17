@@ -35,7 +35,8 @@ export function usePlace(): { behind: string[]; rule: string | undefined } {
 
 const titles: { page?: string; rules?: string } = {}
 const showTitle = () => {
-	document.title = titles.rules ?? titles.page ?? 'Review desk'
+	const title = titles.rules ?? titles.page
+	document.title = title ? `${title} - Companion Review Desk` : 'Companion Review Desk'
 }
 /** The name of the browser tab. The rules lie over a page that keeps running, so theirs comes first. */
 export function useTitle(title: string | undefined, layer: 'page' | 'rules' = 'page'): void {
