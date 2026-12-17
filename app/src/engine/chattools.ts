@@ -34,7 +34,7 @@ const parts = {
 	whatGoesWrong: text('Who is affected, what they do and what they see. For a note: its text'),
 	whyItHappens: text('The cause, in a few short sentences'),
 	howToFix: text('One plain sentence, then code if it helps'),
-	confirmBy: text('What to open and what to look for. Only critical and high findings show it'),
+	confirmBy: text('What to open and what to look for. The review file only has it for critical and high findings'),
 }
 
 const TOOLS = [

@@ -107,7 +107,7 @@ export function FindingCard({
 }) {
 	const id = review.ids[f.uid]
 	const info = severityInfo(f.severity)
-	const [open, setOpen] = useState(info.blocking || f.title === 'New finding')
+	const [open, setOpen] = useState(true)
 	const [dropping, setDropping] = useState(false)
 	const [menu, setMenu] = useState(false)
 	const menuRef = useRef<HTMLDivElement>(null)
@@ -213,6 +213,12 @@ export function FindingCard({
 				) : (
 					<div className="finding-body">
 						{text('whatGoesWrong', f.severity === 'note' ? 'Note' : 'What goes wrong', 'Who is affected, what do they do, what do they see?')}
+						{f.severity === 'note' && f.whyItHappens && (
+							<section>
+								<h4>Why it happens</h4>
+								<Markdown text={f.whyItHappens} />
+							</section>
+						)}
 						{f.severity !== 'note' && (
 							<>
 								{text('whyItHappens', 'Why it happens', 'Add the cause')}
@@ -222,7 +228,7 @@ export function FindingCard({
 										<code>{numbered(e.code, e.file ? e.line : undefined)}</code>
 									</pre>
 								))}
-								{info.blocking && f.source.kind !== 'script' && text('confirmBy', 'How to confirm', 'What should someone open and look for?')}
+								{f.source.kind !== 'script' && (info.blocking || f.source.kind === 'ai' || f.confirmBy) && text('confirmBy', 'How to confirm', 'What should someone open and look for?')}
 								{text('howToFix', 'How to fix', 'What should the maintainer change?')}
 							</>
 						)}
