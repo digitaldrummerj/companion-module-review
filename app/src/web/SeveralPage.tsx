@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ModuleGroup, Scope, Thread, Workspace } from '../shared/types.ts'
 import { api } from './api.ts'
+import { ResumeAll, pausedIn, whyPaused } from './ResumeAll.tsx'
 import { reviewerName } from './Reviewer.tsx'
 import { Banner, ago, useAction, useTitle } from './ui.tsx'
 import { SCOPES } from './VersionPage.tsx'
@@ -23,8 +24,8 @@ export function SeveralPage({ groups, workspace }: { groups: ModuleGroup[] | und
 	const user = workspace?.user
 	const threads = groups.flatMap((g) => g.threads)
 	const count = (...states: string[]) => threads.filter((t) => states.includes(t.state)).length
-	const [running, queued, stopped] = [count('running'), count('queued'), count('stopped')]
-	const notAssigned = threads.filter((t) => t.notAssigned).length
+	const [running, queued] = [count('running'), count('queued')]
+	const paused = pausedIn(groups)
 	const modules = groups
 		// Oldest first, also within a module.
 		.map((g) => ({ ...g, waiting: g.threads.filter((t) => t.state === 'to-review' || t.state === 'resubmitted').reverse() }))
@@ -53,23 +54,18 @@ export function SeveralPage({ groups, workspace }: { groups: ModuleGroup[] | und
 				<h1>Review several</h1>
 				<p>Tick versions, or let the app pick the oldest modules that nobody reviews yet.</p>
 			</header>
-			{running + queued + stopped + notAssigned > 0 && (
-				<Banner kind={notAssigned > 0 ? 'bad' : 'info'}>
+			{running + queued + paused.length > 0 && (
+				<Banner kind={paused.some((t) => t.state === 'failed') ? 'bad' : 'info'}>
 					{running > 0 && `${running} running. `}
 					{queued > 0 && `${queued} waiting. `}
-					{stopped > 0 && `${stopped} stopped. `}
-					{notAssigned > 0 && `${several(notAssigned, 'review')} didn't start, because you couldn't be made the reviewer. `}
+					{whyPaused(paused)}
 					<span className="banner-actions">
 						{running + queued > 0 && (
 							<button type="button" disabled={all.busy} onClick={() => all.run(() => api.post('/api/stop-all'))}>
 								Stop all
 							</button>
 						)}
-						{stopped + notAssigned > 0 && (
-							<button type="button" disabled={all.busy} onClick={() => all.run(() => api.post('/api/resume-all'))}>
-								{stopped === 0 ? 'Try again' : 'Resume all'}
-							</button>
-						)}
+						{paused.length > 0 && <ResumeAll paused={paused} />}
 					</span>
 				</Banner>
 			)}

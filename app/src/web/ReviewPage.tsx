@@ -5,6 +5,7 @@ import { api, useLive } from './api.ts'
 import type { ReviewView } from './api.ts'
 import { Chat } from './Chat.tsx'
 import { FindingCard } from './FindingCard.tsx'
+import { ResumeAll, pausedIn } from './ResumeAll.tsx'
 import { Reviewer } from './Reviewer.tsx'
 import { RunPanel } from './RunPanel.tsx'
 import { SubmitDialog } from './SubmitDialog.tsx'
@@ -144,6 +145,7 @@ export function ReviewPage({ id, groups, workspace }: { id: string; groups: Modu
 	const d = review.delivery
 	const settled = !!d?.deliveredAt || !!d?.settledByHand
 	const notAssigned = review.runStatus === 'failed' && review.steps.some((s) => s.id === 'assign' && s.status === 'failed')
+	const thread = groups?.flatMap((g) => g.threads).find((t) => t.reviewId === id)
 	const post = (what: string, body = {}) => action.run(async () => void (await api.post(`/api/reviews/${review.id}/${what}`, body)))
 
 	return (
@@ -201,6 +203,11 @@ export function ReviewPage({ id, groups, workspace }: { id: string; groups: Modu
 									{l}
 								</span>
 							))}
+							{thread?.oldTemplate && (
+								<span className="banner-actions">
+									<ResumeAll paused={pausedIn(groups)} />
+								</span>
+							)}
 						</Banner>
 					)}
 					{review.runStatus === 'stopped' && <Banner kind="info">{review.runError ?? 'You stopped this review.'} Finished steps are kept; Resume goes on from there.</Banner>}

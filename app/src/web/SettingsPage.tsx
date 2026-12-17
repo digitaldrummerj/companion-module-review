@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { MOST_REVIEWS } from '../shared/types.ts'
-import type { AppSettings, DoctorCheck, Workspace } from '../shared/types.ts'
+import type { AppSettings, DoctorCheck, ModuleGroup, Workspace } from '../shared/types.ts'
 import { api } from './api.ts'
+import { pausedIn } from './ResumeAll.tsx'
 import { Banner, Markdown, useAction, useTitle } from './ui.tsx'
 
 const MODELS = [
@@ -24,7 +25,7 @@ const PLACES = [
 	['modules', 'Code of the modules', '/.review-data/modules'],
 ] as const
 
-export function SettingsPage({ workspace }: { workspace: Workspace | undefined }) {
+export function SettingsPage({ groups, workspace }: { groups: ModuleGroup[] | undefined; workspace: Workspace | undefined }) {
 	const [checks, setChecks] = useState<DoctorCheck[]>()
 	const [form, setForm] = useState<AppSettings>()
 	const [updated, setUpdated] = useState<string>()
@@ -38,6 +39,14 @@ export function SettingsPage({ workspace }: { workspace: Workspace | undefined }
 		check()
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [])
+	const paused = pausedIn(groups).length
+	const updateTemplates = (resume: boolean) =>
+		templates.run(async () => {
+			setUpdated(undefined)
+			const { output } = await api.post<{ output: string }>('/api/templates/update', { resume })
+			// What the script says at the end, to run the reviews again, is already happening then.
+			setUpdated(resume || !output ? `The templates are up to date.${resume ? ' The reviews go on.' : ''}` : output)
+		})
 	const s = form ?? workspace?.settings
 	const change = (patch: Partial<AppSettings>) => s && setForm({ ...s, ...patch })
 	const files = workspace?.platform === 'darwin' ? 'Finder' : workspace?.platform === 'win32' ? 'Explorer' : 'the file manager'
@@ -148,12 +157,11 @@ export function SettingsPage({ workspace }: { workspace: Workspace | undefined }
 					<button type="button" onClick={check} disabled={look.busy}>
 						{look.busy ? 'Checking…' : 'Check again'}
 					</button>
-					<button
-						type="button"
-						disabled={templates.busy}
-						onClick={() => templates.run(async () => setUpdated((await api.post<{ output: string }>('/api/templates/update')).output || 'The templates are up to date.'))}
-					>
+					<button type="button" disabled={templates.busy} onClick={() => updateTemplates(false)}>
 						{templates.busy ? 'Updating…' : 'Update the module templates'}
+					</button>
+					<button type="button" disabled={templates.busy || paused === 0} title={paused === 0 ? 'No review stopped or failed' : undefined} onClick={() => updateTemplates(true)}>
+						Update templates and resume {paused === 0 ? 'the reviews' : paused === 1 ? '1 review' : `${paused} reviews`}
 					</button>
 				</p>
 				{templates.error && <Banner kind="bad">{templates.error}</Banner>}

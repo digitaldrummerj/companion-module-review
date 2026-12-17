@@ -3,6 +3,7 @@ import { isSettled } from '../shared/types.ts'
 import type { ModuleGroup, Thread, Workspace } from '../shared/types.ts'
 import { api, useConnected } from './api.ts'
 import { Icon } from './Icon.tsx'
+import { ResumeAll, pausedIn, whyPaused } from './ResumeAll.tsx'
 import { ago, link, statusOf, useAction } from './ui.tsx'
 
 export const threadLink = (t: Thread): string =>
@@ -57,6 +58,7 @@ export function Sidebar({ groups, workspace, current }: { groups: ModuleGroup[] 
 	}, [groups, search])
 	const openSettled = showSettled || (search !== '' && active.length === 0) || settled.some((g) => g.threads.some((t) => threadLink(t) === current))
 	const usage = workspace?.usage
+	const paused = pausedIn(groups)
 
 	return (
 		<nav className="sidebar" aria-label="Reviews">
@@ -77,6 +79,13 @@ export function Sidebar({ groups, workspace, current }: { groups: ModuleGroup[] 
 			<a className="button several-link" href="#/several" aria-current={current === '#/several' ? 'page' : undefined}>
 				Review several
 			</a>
+			{/* A single one has its own Resume button. The page for several shows this itself. */}
+			{paused.length > 1 && current !== '#/several' && (
+				<div className="side-paused" role="status">
+					<p>{whyPaused(paused)}</p>
+					<ResumeAll paused={paused} />
+				</div>
+			)}
 			{!connected && (
 				<p className="side-problem">
 					The app isn't running. Start it with <code>npm start</code>. Your edits are kept.

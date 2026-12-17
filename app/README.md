@@ -35,6 +35,8 @@ Same as `npm start`, but it listens on 0.0.0.0. Open one of the printed addresse
 
 **Review several**, above the list, reviews more than one version. Tick them, or let the app pick the oldest modules without a reviewer, then Start. Up to ten run at the same time, the rest waits. You are made the reviewer of all of them one after the other, also of those that still wait, so nobody else picks them up meanwhile. When your plan limit is reached, the rest stops too, and Resume all goes on later.
 
+**Resume all** shows up above the list when more than one review stopped or failed, and goes on with all of them. Finished steps are kept. Reviews also fail when the module templates are out of date. Then the button updates the templates first. The same button is in the settings, next to the one that only updates them. Templates are never updated while a review runs.
+
 **Rules**, at the bottom of the list or on any finding, opens the rules in the whole window: read them, turn them off, or change them for every module or just one. Back returns to the review you came from, where you left it.
 
 | State | Meaning |

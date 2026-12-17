@@ -73,7 +73,7 @@ function Page() {
 			)
 		}
 		if (kind === 'several') return <SeveralPage groups={groups} workspace={workspace} />
-		if (kind === 'settings') return <SettingsPage workspace={workspace} />
+		if (kind === 'settings') return <SettingsPage groups={groups} workspace={workspace} />
 		return <Home groups={groups} workspace={workspace} />
 	}
 	// Back from the rules, the keyboard goes on where it was.
