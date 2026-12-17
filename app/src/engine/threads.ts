@@ -1,6 +1,6 @@
 // The sidebar: every version of every module, and where its review stands.
 import type { ModuleGroup, Review, Thread, ThreadState, Verdict } from '../shared/types.ts'
-import { blockingFindings, isSettled } from '../shared/types.ts'
+import { OLD_TEMPLATE, blockingFindings, isSettled } from '../shared/types.ts'
 import { isApproved } from './markdown.ts'
 import type { Queue } from './portal.ts'
 import { versionKey } from './tracker.ts'
@@ -85,6 +85,7 @@ export function buildGroups({ queue, tracker, files, reviews, verdictOf, outcome
 			files: v.files.map((f) => f.path),
 			verdict: verdict ?? (state === 'settled' ? (outcomeOf?.(v.module, v.tag) ?? null) : null),
 			notAssigned: review?.runStatus === 'failed' && review.steps.some((s) => s.id === 'assign' && s.status === 'failed'),
+			oldTemplate: review?.runStatus === 'failed' && review.steps.some((s) => s.id === 'template' && s.status === 'failed' && !!s.message?.startsWith(OLD_TEMPLATE)),
 			answering: !!review && !!answering?.(review.id),
 			blocking: done ? blockingFindings(review).length : null,
 			open: done ? review.findings.filter((f) => f.status === 'open').length : null,

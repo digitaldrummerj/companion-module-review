@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { severityInfo } from '../shared/types.ts'
+import { OLD_TEMPLATE, severityInfo } from '../shared/types.ts'
 import type { AppSettings, CodeLocation, Finding, PlanUsage, PriorFinding, Review, RunStep, Scope } from '../shared/types.ts'
 import { FOLLOW_UP_SCHEMA, MERGE_SCHEMA, PASS_SCHEMA, VERIFY_SCHEMA, applyMerge, applyVerdict, followUpPrompt, mergePrompt, passPrompt, readPassAnswer, verifyPrompt } from './ai.ts'
 import type { AssignResult } from './assign.ts'
@@ -73,6 +73,8 @@ export class Runner {
 	private readonly calls = new Limiter(() => CALLS)
 	private readonly builds = new Limiter(() => BUILDS)
 	private pumping = false
+	/** Nothing new starts while this is on. */
+	private paused = false
 
 	constructor(options: RunnerOptions) {
 		this.o = options
@@ -85,10 +87,6 @@ export class Runner {
 				for (const s of x.steps) if (s.status === 'running') s.status = 'waiting'
 			})
 		}
-	}
-
-	get running(): number {
-		return this.active.size
 	}
 
 	/** assign: first makes you the reviewer in the portal. */
@@ -156,10 +154,23 @@ export class Runner {
 		for (const c of this.active.values()) c.abort()
 	}
 
-	/** Also the ones that didn't start because you couldn't be assigned. Other failures need a look first. */
+	/** Every review that stopped or failed. Of a version with more than one only the newest, the one the list shows. */
 	resumeAll(): void {
-		for (const r of this.o.store.all().sort((a, b) => a.createdAt.localeCompare(b.createdAt)))
-			if (r.runStatus === 'stopped' || (r.runStatus === 'failed' && r.steps.some((s) => s.id === 'assign' && s.status === 'failed'))) this.resume(r.id)
+		const all = this.o.store.all().sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+		for (const r of all) if (all.findLast((x) => x.module === r.module && sameTag(x.tag, r.tag)) === r) this.resume(r.id)
+	}
+
+	/** For work that no review may run next to. Reviews that are started meanwhile wait for it. */
+	async alone<T>(work: () => Promise<T>): Promise<T> {
+		if (this.paused) throw new Error('This is already being done')
+		if (this.active.size > 0) throw new Error('Wait until the running reviews are done, or stop them')
+		this.paused = true
+		try {
+			return await work()
+		} finally {
+			this.paused = false
+			this.pump()
+		}
 	}
 
 	/** Takes back the reviews that didn't start yet. */
@@ -217,7 +228,7 @@ export class Runner {
 
 	/** Starts waiting reviews, oldest first. Two versions of one module share a folder, so never both at once. */
 	private pump(): void {
-		if (this.pumping) return
+		if (this.pumping || this.paused) return
 		this.pumping = true
 		try {
 			this.claim()
@@ -364,7 +375,7 @@ export class Runner {
 			const r = store.need(id)
 			const t = await checkTemplate(paths.scripts, data.moduleDir, r.tag, r.newModule, options)
 			if (!['fresh', 'pinned', 'skipped'].includes(t.freshness)) {
-				throw new Error(`Your copy of the template is out of date, so the comparison would be wrong. Update the templates and resume. ${t.freshnessMessage}`)
+				throw new Error(`${OLD_TEMPLATE}, so the comparison would be wrong. Update the templates and resume. ${t.freshnessMessage}`)
 			}
 			const hits = await refineHits(t.hits, data.moduleDir, t.templateDir, rulesNow())
 			if (r.facts!.apiAmbiguous)

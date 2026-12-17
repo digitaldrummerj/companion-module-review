@@ -6,11 +6,13 @@ import type { AddressInfo } from 'node:net'
 import { createServer } from 'node:net'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { onPath } from '../src/engine/claude.ts'
 import { writeReviewFile } from '../src/engine/reviewfile.ts'
 import { loadSettings } from '../src/engine/rules.ts'
 import { ReviewStore } from '../src/engine/store.ts'
 import { addApi } from '../src/server/api.ts'
 import { App } from '../src/server/http.ts'
+import type { Review } from '../src/shared/types.ts'
 import { review, sh, tempWorkspace, write } from './helpers.ts'
 
 const freePort = () =>
@@ -21,11 +23,11 @@ const freePort = () =>
 		})
 	})
 
-async function setUp(network = false) {
+async function setUp(network = false, ...more: Review[]) {
 	const w = tempWorkspace()
 	sh(w.dir, 'init', '-q', '-b', 'main')
 	const store = new ReviewStore(w.paths.data)
-	store.add(review())
+	for (const r of [review(), ...more]) store.add(r)
 	writeReviewFile(w.paths, store, review().id)
 	write(w.dir, { 'web/index.html': '<p>page</p>', 'private.txt': 'private' })
 	const port = await freePort()
@@ -161,6 +163,28 @@ test('settings and rules', async () => {
 		const rules = (await w.call('GET', '/api/rules?module=acme-box')).json.rules
 		assert.equal(rules.find((r: { id: string }) => r.id === 'template/license').severity, 'low')
 		assert.equal((await w.call('PUT', '/api/rules', { rule: 'no/such', setting: {} })).status, 404)
+	} finally {
+		w.close()
+	}
+})
+
+test('updating the templates goes on with the failed reviews, but only when it worked', { skip: !onPath('pwsh') }, async (t) => {
+	const w = await setUp(false, review({ id: 'failed', module: 'other-box', runStatus: 'failed' }))
+	const failed = async () => (await w.call('GET', '/api/reviews/failed')).json.runStatus === 'failed'
+	const real = globalThis.fetch
+	// The review that goes on asks the portal first. Never the real one.
+	t.mock.method(globalThis, 'fetch', (url: string, o?: RequestInit) => (String(url).startsWith('http://127.0.0.1') ? real(url, o) : new Promise(() => {})))
+	try {
+		w.paths.scripts = join(w.dir, 'scripts')
+		const script = (text: string) => write(w.dir, { 'scripts/update-templates.ps1': `param([switch]$Yes)\nif (-not $Yes) { 'Aborted.'; exit 0 }\n${text}` })
+		script("'It broke'; exit 1")
+		const broken = await w.call('POST', '/api/templates/update', { resume: true })
+		assert.deepEqual([broken.status, broken.json.error, await failed()], [500, 'It broke', true])
+		script("'Updated'")
+		assert.deepEqual([(await w.call('POST', '/api/templates/update', {})).json.output, await failed()], ['Updated', true])
+		assert.deepEqual([(await w.call('POST', '/api/templates/update', { resume: true })).json.output, await failed()], ['Updated', false])
+		// It runs now, and compares with the templates.
+		assert.match((await w.call('POST', '/api/templates/update', {})).json.error, /running reviews/)
 	} finally {
 		w.close()
 	}

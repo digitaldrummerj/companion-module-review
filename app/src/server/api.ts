@@ -161,13 +161,14 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 		// Explorer says 1 also when it worked.
 		if (r.code !== 0 && process.platform !== 'win32') throw new HttpError(500, r.output.trim() || "The folder couldn't be opened")
 	})
-	app.on('POST', '/api/templates/update', async () => {
-		if (runner.running > 0) throw new HttpError(409, 'Wait until the running reviews are done. They compare with the templates.')
-		const r = await run('pwsh', ['-NoProfile', '-File', join(paths.scripts, 'update-templates.ps1')], {
-			env: { ...process.env, COMPANION_REVIEW_ROOT: paths.root, COMPANION_TEMPLATES_DIR: paths.templates },
-			timeoutMs: 180_000,
-		})
+	/** resume: then goes on with every review that stopped or failed. */
+	app.on('POST', '/api/templates/update', async ({ body }) => {
+		// Without -Yes the script may ask something, get no answer, change nothing and still report success.
+		const args = ['-NoProfile', '-File', join(paths.scripts, 'update-templates.ps1'), '-Yes']
+		const env = { ...process.env, COMPANION_REVIEW_ROOT: paths.root, COMPANION_TEMPLATES_DIR: paths.templates }
+		const r = await runner.alone(() => run('pwsh', args, { env, timeoutMs: 180_000 }))
 		if (r.code !== 0) throw new HttpError(500, r.output.trim().slice(-800))
+		if (body.resume === true) runner.resumeAll()
 		return { output: r.stdout.trim() }
 	})
 	app.on('PUT', '/api/settings', ({ body }) => {

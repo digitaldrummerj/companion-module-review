@@ -11,7 +11,7 @@ import { Runner } from '../src/engine/runner.ts'
 import { ReviewStore } from '../src/engine/store.ts'
 import { DEFAULT_SETTINGS } from '../src/shared/types.ts'
 import type { Finding, Review } from '../src/shared/types.ts'
-import { canRunChecks, finding, sh, tempWorkspace, write } from './helpers.ts'
+import { canRunChecks, finding, review, sh, tempWorkspace, write } from './helpers.ts'
 
 process.env.COMPANION_SKIP_TEMPLATE_FRESHNESS = '1'
 
@@ -249,6 +249,37 @@ test('stopping all, the plan limit while assigning, and resuming all', async () 
 			assert.match((await until(w.store, id, ended)).runError!, /no version/)
 			assert.equal(w.step(id).status, 'done')
 		}
+		// Something that went wrong for all of them, like old templates or no network.
+		w.runner.resumeAll()
+		assert.ok(ids.every((id) => !ended(w.store.need(id))))
+		for (const id of ids) await until(w.store, id, ended)
+	} finally {
+		w.remove()
+	}
+})
+
+test('resuming all takes the newest review of a version, and nothing starts during an update', async () => {
+	const w = assignOnly(async () => result('assigned', 'me'))
+	const old = review({ id: 'old', runStatus: 'failed', createdAt: '2026-12-01T10:00:00.000Z' })
+	try {
+		w.store.add(old)
+		w.store.add({ ...old, id: 'new', createdAt: '2026-12-02T10:00:00.000Z' })
+		let finish = () => {}
+		const update = w.runner.alone(() => new Promise<void>((r) => (finish = r)))
+		w.runner.resumeAll()
+		assert.deepEqual([w.store.need('old').runStatus, w.store.need('new').runStatus], ['failed', 'queued'])
+		await assert.rejects(
+			w.runner.alone(async () => {}),
+			/already/,
+		)
+		finish()
+		await update
+		assert.equal(w.store.need('new').runStatus, 'running')
+		await assert.rejects(
+			w.runner.alone(async () => {}),
+			/running reviews/,
+		)
+		await until(w.store, 'new', ended)
 	} finally {
 		w.remove()
 	}

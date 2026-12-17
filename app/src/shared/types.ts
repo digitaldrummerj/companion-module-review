@@ -308,6 +308,9 @@ export type ThreadState =
 	| 'settled'
 
 /** Nothing left for you to do. */
+/** How the message of a review that met an old template starts. */
+export const OLD_TEMPLATE = 'Your copy of the template is out of date'
+
 export const isSettled = (t: Pick<Thread, 'state'>): boolean => t.state === 'settled' || t.state === 'taken'
 
 export type Verdict = 'approved' | 'changes' | 'withdrawn'
@@ -325,6 +328,8 @@ export interface Thread {
 	verdict: Verdict | null
 	/** The review didn't start, because you couldn't be made the reviewer. */
 	notAssigned?: boolean
+	/** The review stopped, because your copy of the module templates was out of date. */
+	oldTemplate?: boolean
 	/** Claude is answering you about this review. */
 	answering?: boolean
 	blocking: number | null

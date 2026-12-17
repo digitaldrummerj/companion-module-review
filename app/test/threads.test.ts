@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildGroups } from '../src/engine/threads.ts'
 import { fileNameFor, parseFileName, parseTracker, withRow } from '../src/engine/tracker.ts'
+import { OLD_TEMPLATE } from '../src/shared/types.ts'
 import { review } from './helpers.ts'
 
 const entry = (module: string, tag: string, day: string) => ({ module, tag, submittedAt: `2026-12-${day}T00:00:00.000Z`, newModule: false })
@@ -47,6 +48,18 @@ test('a module that somebody else reviews is out of the way, and an old review s
 	assert.equal(groups.find((g) => g.module === 'taken')!.waitingSince, null)
 	assert.deepEqual([thread('old').state, thread('old').verdict], ['settled', 'approved'])
 	assert.equal(thread('taken').verdict, null)
+})
+
+test('a review that met an old template is told apart from other failures', () => {
+	const failed = (module: string, step: string, message: string) => review({ id: module, module, runStatus: 'failed', steps: [{ id: step, label: step, status: 'failed', message }] })
+	const groups = buildGroups({
+		queue: undefined,
+		tracker: [],
+		files: [],
+		reviews: [failed('old', 'template', `${OLD_TEMPLATE}, so the comparison would be wrong.`), failed('other', 'template', "The template check didn't run"), failed('assign', 'assign', 'No browser')],
+		verdictOf: () => null,
+	})
+	assert.deepEqual(Object.fromEntries(groups.map((g) => [g.module, [g.threads[0]!.oldTemplate, g.threads[0]!.notAssigned]])), { old: [true, false], other: [false, false], assign: [false, true] })
 })
 
 test('the state of a run wins, and the order follows the queue', () => {
