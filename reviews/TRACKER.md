@@ -314,3 +314,4 @@ Track completed reviews and whether feedback has been submitted to the module ma
 | ✅ | etcaudiovisuel-onlyview | v2.0.0 | 2026-11-19 | [review](etcaudiovisuel-onlyview/review-etcaudiovisuel-onlyview-v2.0.0-20261119-142715.md) |
 | ✅ | twoloox-pandorasbox | v3.1.7 | 2026-11-19 | [review](twoloox-pandorasbox/review-twoloox-pandorasbox-v3.1.7-20261119-142715.md) |
 | ✅ | ableton-osc | v2.1.0 | 2026-11-19 | [review](ableton-osc/review-ableton-osc-v2.1.0-20261119-142715.md) |
+| ✅ | micassign-consolesync | v0.1.7 | 2026-12-17 | [review](micassign-consolesync/review-micassign-consolesync-v0.1.7-20261217-154334.md) |
