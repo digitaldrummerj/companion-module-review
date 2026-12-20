@@ -54,7 +54,7 @@ export function portalMessage(review: Review, url: string): string {
 
 Please fix the critical and high findings. The rest are for you to review and decide what to do with them.
 
-Note: The findings are AI generated. There may be things the AI pointed out that do not make sense to implement or change.  If something is in the critical or high that you think is not valid, please let us know in Slack and we can take a look at it.`
+Note: The findings are AI generated and human reviewed. There may be things the AI pointed out that do not make sense to implement or change.`
 }
 
 export async function repoWebUrl(root: string): Promise<string | null> {

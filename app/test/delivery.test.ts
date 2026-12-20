@@ -117,4 +117,6 @@ test('commit and portal texts', () => {
 	assert.match(commitMessage(clean), /\. approved$/)
 	assert.equal(portalMessage(clean, 'URL'), '')
 	assert.match(portalMessage(review(), 'URL'), /^Here are the findings: URL\n\nPlease fix/)
+	assert.match(portalMessage(review(), 'URL'), /AI generated and human reviewed\. There may be things the AI pointed out that do not make sense to implement or change\.$/)
+	assert.ok(!portalMessage(review(), 'URL').includes('Slack'))
 })
