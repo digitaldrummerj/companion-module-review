@@ -105,3 +105,11 @@ test('file names and tracker rows', () => {
 	const next = withRow(text, { sent: true, module: 'a', tag: 'v1', date: '2026-01-01', file: 'a/x.md' })
 	assert.equal(next, text.replace('⬜', '✅'))
 })
+
+test("an answer seen on the portal's page settles the version, also while the portal's list still shows it waiting", () => {
+	const pushed = { commit: 'c', pushedAt: '2026-12-10T12:00:00.000Z', portalStatus: 'PENDING' }
+	const input = (delivery: object, submitted = '09') => ({ queue: { fetchedAt: '', entries: [entry('acme-box', 'v1.1.0', submitted)] }, reviews: [review({ delivery })] })
+	assert.equal(states(input(pushed))['acme-box v1.1.0'], 'sent')
+	assert.equal(states(input({ ...pushed, portalStatus: 'REJECTED', deliveredAt: '2026-12-10T12:05:00.000Z' }))['acme-box v1.1.0'], 'settled')
+	assert.equal(states(input({ ...pushed, portalStatus: 'REJECTED', deliveredAt: '2026-12-10T12:05:00.000Z' }, '11'))['acme-box v1.1.0'], 'resubmitted', 'submitted again after the review')
+})

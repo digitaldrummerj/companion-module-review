@@ -21,7 +21,10 @@ export interface ThreadInput {
 	answering?: (reviewId: string) => boolean
 }
 
-/** Settled means both: the tracker says the feedback was sent, and the version left the portal's queue. */
+/**
+ * Settled means both: the tracker says the feedback was sent, and the version left the portal's queue or
+ * the portal shows the answer. The portal's lists can take a long time to catch up with its page.
+ */
 function stateOf(review: Review | undefined, sent: boolean, reviewedAt: string | null, submittedAt: string | null, queueKnown: boolean): ThreadState {
 	if (review) {
 		switch (review.runStatus) {
@@ -36,7 +39,8 @@ function stateOf(review: Review | undefined, sent: boolean, reviewedAt: string |
 	if (!reviewedAt) return 'to-review'
 	if (!sent) return pending ? 'editing' : 'left-queue'
 	if (submittedAt === null) return 'settled'
-	return submittedAt > reviewedAt ? 'resubmitted' : 'sent'
+	if (submittedAt > reviewedAt) return 'resubmitted'
+	return review?.delivery?.deliveredAt ? 'settled' : 'sent'
 }
 
 export function buildGroups({ queue, tracker, files, reviews, verdictOf, outcomeOf, takenBy, answering }: ThreadInput): ModuleGroup[] {

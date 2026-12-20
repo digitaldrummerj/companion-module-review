@@ -46,19 +46,13 @@ function InThePortal({ review, plan, onChange }: { review: ReviewView; plan: Sub
 	const send = useAction()
 	const d = review.delivery!
 	const a = d.portalAction
-	if (d.deliveredAt)
-		return (
-			<p>
-				The portal shows {review.tag} as {d.portalStatus?.toLowerCase().replace(/_/g, ' ')}. The maintainer got an email.
-			</p>
-		)
+	if (d.deliveredAt) return <p>{d.portalStatus === 'APPROVED' ? 'Approved' : 'Changes requested'} in the portal. The maintainer got an email.</p>
 	if (a?.state === 'running')
 		return (
 			<p>
 				Claude is {plan.approved ? 'approving it' : 'requesting changes'} in the portal, in your browser{a.activity ? `: ${a.activity}` : '…'}
 			</p>
 		)
-	if (a?.state === 'done') return <p>{plan.approved ? 'Approved' : 'Changes requested'} in the portal. This page shows it as sent once the portal's list says so too, within a minute.</p>
 	return (
 		<>
 			{a?.state === 'failed' ? (

@@ -212,3 +212,25 @@ test('an approved review is approved in the portal, with the link when it has su
 		w.remove()
 	}
 })
+
+test("the answer on the portal's page counts, also while the portal's API still says PENDING", async () => {
+	const w = setUp()
+	try {
+		const id = review().id
+		await commitAndPush(w.paths, w.store, id, portal('PENDING'))
+		await sendInPortal(w.paths, w.store, id, async () => ({ outcome: 'changes-requested', status: 'Changes Requested', problem: null }), portal('PENDING'), github)
+		const d = w.store.need(id).delivery!
+		assert.deepEqual([d.portalAction!.state, d.portalStatus, !!d.deliveredAt], ['done', 'REJECTED', true])
+		await refreshDelivery(w.store, id, portal('PENDING'))
+		assert.equal(w.store.need(id).delivery!.portalStatus, 'REJECTED', 'a late PENDING changes nothing')
+
+		// Answered before the app knew this: it counts at the next look at the portal.
+		w.store.update(id, (r) => {
+			r.delivery = { ...r.delivery, deliveredAt: undefined, portalStatus: 'PENDING' }
+		})
+		await refreshDelivery(w.store, id, portal('PENDING'))
+		assert.ok(w.store.need(id).delivery!.deliveredAt)
+	} finally {
+		w.remove()
+	}
+})

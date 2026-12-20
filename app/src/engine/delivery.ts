@@ -163,22 +163,32 @@ export const isWaitingForPortal = (d: Delivery | undefined): boolean => !!d?.pus
 /** Looks whether the reviewer clicked in the portal, and how the build of an approved version went. */
 export async function refreshDelivery(store: ReviewStore, id: string, versions: (m: string) => Promise<PortalVersion[]> = fetchVersions): Promise<void> {
 	const review = store.need(id)
+	if (review.delivery?.portalAction?.state === 'done' && !review.delivery.deliveredAt) answered(store, id)
+	const d = store.need(id).delivery
 	const version = newestVersion(await versions(review.module), review.tag)
-	if (!version || !review.delivery) return
-	const next: Delivery = { ...review.delivery, portalStatus: version.status }
+	if (!version || !d) return
+	// The portal's API can show PENDING for a long while after its page shows the answer.
+	const next: Delivery = { ...d, portalStatus: version.status === 'PENDING' && d.deliveredAt ? d.portalStatus : version.status }
 	if (version.status !== 'PENDING') next.deliveredAt ??= new Date().toISOString()
 	if (version.status === 'APPROVED' || version.status === 'FAILED') {
 		next.build = { outcome: buildOutcome(version, await buildRun(version.buildLogUrl)), logUrl: version.buildLogUrl, checkedAt: new Date().toISOString() }
 	}
-	const { checkedAt: _a, ...before } = review.delivery.build ?? { checkedAt: '' }
+	const { checkedAt: _a, ...before } = d.build ?? { checkedAt: '' }
 	const { checkedAt: _b, ...after } = next.build ?? { checkedAt: '' }
-	if (next.portalStatus === review.delivery.portalStatus && next.deliveredAt === review.delivery.deliveredAt && JSON.stringify(before) === JSON.stringify(after)) return
+	if (next.portalStatus === d.portalStatus && next.deliveredAt === d.deliveredAt && JSON.stringify(before) === JSON.stringify(after)) return
 	store.update(id, (r) => {
 		r.delivery = next
 	})
 }
 
 export const readReviewText = (paths: Paths, review: Review): string => readFileSync(reviewPath(paths, review), 'utf8')
+
+/** Claude saw the answer on the portal's page: that counts, whatever the portal's API says yet. Status names as the API has them. */
+function answered(store: ReviewStore, id: string): void {
+	store.update(id, (r) => {
+		r.delivery = { ...r.delivery, portalStatus: isApproved(r) ? 'APPROVED' : 'REJECTED', deliveredAt: r.delivery?.deliveredAt ?? new Date().toISOString() }
+	})
+}
 
 /** Who clicks in the portal: Claude in the reviewer's browser, or a stand-in in tests. */
 export type PortalHand = (answer: PortalAnswer, onActivity: (text: string) => void) => Promise<PortalResult>
@@ -230,11 +240,7 @@ export async function sendInPortal(
 			return void set({ state: 'failed', problem })
 		}
 		set({ state: 'done' })
-		// The portal's API can take a little while to show the answer.
-		for (let i = 0; i < 6 && !store.need(id).delivery?.deliveredAt; i++) {
-			await new Promise((r) => setTimeout(r, i === 0 ? 0 : 5000))
-			await refreshDelivery(store, id, versions).catch(() => {})
-		}
+		answered(store, id)
 	} catch (e) {
 		set({ state: 'failed', problem: (e as Error).message })
 	}
