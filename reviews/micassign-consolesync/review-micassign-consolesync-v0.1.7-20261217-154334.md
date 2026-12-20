@@ -37,7 +37,7 @@
 ### C1: Required template files are missing
 
 - **Source:** 🤖 [template/required-files](../../rules/template/required-files.md) (scripted check)
-- **File:** [`.gitattributes`](https://github.com/bitfocus/companion-module-micassign-consolesync/blob/bd2e191045642a519bdeee0f1be4051843f0d955/.gitattributes), [`.husky/pre-commit`](https://github.com/bitfocus/companion-module-micassign-consolesync/blob/bd2e191045642a519bdeee0f1be4051843f0d955/.husky/pre-commit)
+- **File:** `.gitattributes`, `.husky/pre-commit`
 - **Template:** [`.gitattributes`](https://github.com/bitfocus/companion-module-template-ts/blob/a191be4d8d25b18d402d573723a4894bf0e079b1/.gitattributes), [`.husky/pre-commit`](https://github.com/bitfocus/companion-module-template-ts/blob/a191be4d8d25b18d402d573723a4894bf0e079b1/.husky/pre-commit) in `companion-module-template-ts` at `a191be4`
 
 **What goes wrong:** People who build, test or maintain the module rely on these files being there. Without them the module behaves differently from every other Companion module, and problems are harder to trace.
@@ -161,7 +161,7 @@
 ### M1: Template files for GitHub are missing
 
 - **Source:** 🤖 [template/github-files-missing](../../rules/template/github-files-missing.md) (scripted check)
-- **File:** [`.github/workflows/node.yaml`](https://github.com/bitfocus/companion-module-micassign-consolesync/blob/bd2e191045642a519bdeee0f1be4051843f0d955/.github/workflows/node.yaml), [`.github/workflows/release.yaml`](https://github.com/bitfocus/companion-module-micassign-consolesync/blob/bd2e191045642a519bdeee0f1be4051843f0d955/.github/workflows/release.yaml)
+- **File:** `.github/workflows/node.yaml`, `.github/workflows/release.yaml`
 - **Template:** [`.github/workflows/node.yaml`](https://github.com/bitfocus/companion-module-template-ts/blob/a191be4d8d25b18d402d573723a4894bf0e079b1/.github/workflows/node.yaml), [`.github/workflows/release.yaml`](https://github.com/bitfocus/companion-module-template-ts/blob/a191be4d8d25b18d402d573723a4894bf0e079b1/.github/workflows/release.yaml) in `companion-module-template-ts` at `a191be4`
 
 **What goes wrong:** Without the template's workflows, GitHub doesn't check the module on every push, so a broken build shows up only after submission.
