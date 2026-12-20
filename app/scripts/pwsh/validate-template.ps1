@@ -239,14 +239,38 @@ if (Test-Path $tplManPath) { try { $tplMan = Get-Content -Raw -LiteralPath $tplM
 # runtime NEWER than the template's (node26 on an API 2.0 module) is a different problem (the base
 # is too old for it): MAN-RUNTIME says so, and the NODE-VERSION check is skipped.
 function Get-NodeMajor { param([string]$Text) if ("$Text" -match '(\d+)') { return [int]$Matches[1] } return $null }
-$nodeTarget = $null
-if ($tplMan -and (Has-Prop $tplMan 'runtime') -and (Has-Prop $tplMan.runtime 'type') -and "$($tplMan.runtime.type)" -match '^node(\d+)$') {
-    $nodeTarget = [int]$Matches[1]
-    if ("$modRuntimeType" -match '^node(\d+)$' -and [int]$Matches[1] -gt $nodeTarget) { $nodeTarget = $null }
-}
 $nodeVersionRe = '^(\s*#?\s*-?\s*)node-version:\s*(.*)$'
 $nodeStepNameRe = '^(\s*#?\s*-?\s*name:\s*Use Node\.js\s+)(\S+)\s*$'   # the template's "- name: Use Node.js 26.x" step
 $tsPresetRe    = '"@companion-module/tools/tsconfig/node(\d+)/[^"]*"'
+# API 1.x: @companion-module/base 1.15.0 (2026-10-29, Companion 5.1.2+) lets a module run on Node 26 as well, with
+# @companion-module/tools 2.9.0 or later. The v1 templates stay on node22, so a 1.15+ module that chose
+# node26 is held to Node 26 in every place instead, with the values of the main (node26) template;
+# $nodeRef holds those. On an older base node26 stays a Critical MAN-RUNTIME (§4).
+$v1MayUseNode26 = "$($baseInfo.apiLevel)" -eq '1' -and "$($baseInfo.version)" -match '^1\.(\d+)\.' -and [int]$Matches[1] -ge 15
+function Get-Node26Reference {
+    $ref = [pscustomobject]@{ engines = '^26'; types = '^26'; tsPreset = '"@companion-module/tools/tsconfig/node26/recommended.json"'; ci = '26.x'; tools = '^2.9.1' }
+    $main = $TemplateDir -replace '-v\d[\d.]*$', ''
+    if ($main -eq $TemplateDir -or -not (Test-Path (Join-Path $main 'package.json'))) { return $ref }
+    try {
+        $mp = Get-Content -Raw -LiteralPath (Join-Path $main 'package.json') | ConvertFrom-Json
+        if ((Has-Prop $mp 'engines') -and (Has-Prop $mp.engines 'node') -and (Get-NodeMajor $mp.engines.node) -eq 26) { $ref.engines = "$($mp.engines.node)" }
+        if ((Has-Prop $mp 'devDependencies') -and (Has-Prop $mp.devDependencies '@types/node') -and (Get-NodeMajor $mp.devDependencies.'@types/node') -eq 26) { $ref.types = "$($mp.devDependencies.'@types/node')" }
+    } catch { }
+    $wf = Join-Path $main '.github/workflows/node.yaml'
+    if (Test-Path $wf) {
+        $ci = @(Get-Content -LiteralPath $wf | Where-Object { $_ -match $nodeVersionRe } | ForEach-Object { ([regex]::Match($_, $nodeVersionRe)).Groups[2].Value.Trim() }) | Select-Object -First 1
+        if ($ci -and (Get-NodeMajor $ci) -eq 26) { $ref.ci = $ci }
+    }
+    return $ref
+}
+$nodeTarget = $null
+$nodeRef = $null
+if ($tplMan -and (Has-Prop $tplMan 'runtime') -and (Has-Prop $tplMan.runtime 'type') -and "$($tplMan.runtime.type)" -match '^node(\d+)$') {
+    $nodeTarget = [int]$Matches[1]
+    if ("$modRuntimeType" -match '^node(\d+)$' -and [int]$Matches[1] -gt $nodeTarget) {
+        if ($v1MayUseNode26 -and "$modRuntimeType" -eq 'node26') { $nodeTarget = 26; $nodeRef = Get-Node26Reference } else { $nodeTarget = $null }
+    }
+}
 function Get-TemplateTsPreset {
     $f = Join-Path $TemplateDir 'tsconfig.build.json'
     if (-not (Test-Path $f)) { return $null }
@@ -1012,7 +1036,7 @@ foreach ($rel in (Get-TemplateTrackedFiles -Dir $TemplateDir)) {
         # A preset for another Node major is reported by NODE-VERSION (§5b), not as a TSCONFIG-DIFF.
         $modLines = @($modLines | ForEach-Object {
             $pm = [regex]::Match($_, $tsPresetRe)
-            if ($pm.Success -and [int]$pm.Groups[1].Value -ne $nodeTarget) { $_.Replace($pm.Value, $tplTsPreset) } else { $_ }
+            if ($pm.Success -and ($null -ne $nodeRef -or [int]$pm.Groups[1].Value -ne $nodeTarget)) { $_.Replace($pm.Value, $tplTsPreset) } else { $_ }
         })
     }
     if ($rule.Kind -eq 'workflow' -and [IO.Path]::GetFileName($rel) -eq 'companion-module-checks.yaml') {
@@ -1360,6 +1384,11 @@ if (Test-Path $manifestPath) {
                 }
                 if ($have -ne $want) {
                     if ($rp -eq 'type' -and $null -ne $nodeTarget -and $have -match '^node\d+$' -and $want -eq "node$nodeTarget") { continue }   # NODE-VERSION (§5b)
+                    if ($rp -eq 'type' -and $null -ne $nodeRef -and $have -eq "node$nodeTarget") { continue }   # node26 on base >= 1.15.0
+                    if ($rp -eq 'type' -and $have -eq 'node26' -and "$($baseInfo.apiLevel)" -eq '1') {
+                        Add-Finding 'MAN-RUNTIME' 'Critical' 'companion/manifest.json' "runtime.type 'node26' requires @companion-module/base >= 1.15.0 (Companion 5.1.2+) on API 1.x; this module resolves to $($baseInfo.version). Use '$want' or upgrade base to ~1.15.x (with @companion-module/tools >= 2.9.0)"
+                        continue
+                    }
                     Add-Finding 'MAN-RUNTIME' 'Critical' 'companion/manifest.json' "runtime.$rp '$have' should be '$want'"
                 }
             }
@@ -1401,7 +1430,7 @@ if ($null -ne $nodeTarget) {
         $nodeItems.Add("companion/manifest.json runtime.type '$modRuntimeType' -> 'node$nodeTarget'"); $nodeFiles.Add('companion/manifest.json')
     }
     if ($pkg -and $tplPkg -and (Has-Prop $tplPkg 'engines') -and (Has-Prop $tplPkg.engines 'node') -and (Has-Prop $pkg 'engines')) {
-        $want = "$($tplPkg.engines.node)"
+        $want = if ($nodeRef) { $nodeRef.engines } else { "$($tplPkg.engines.node)" }
         if (-not (Has-Prop $pkg.engines 'node')) {
             $nodeItems.Add("package.json engines.node missing -> '$want'"); $nodeFiles.Add('package.json')
         } elseif ((Get-NodeMajor $pkg.engines.node) -ne $nodeTarget) {
@@ -1412,14 +1441,15 @@ if ($null -ne $nodeTarget) {
         (Has-Prop $pkg 'devDependencies') -and (Has-Prop $pkg.devDependencies '@types/node')) {
         $have = "$($pkg.devDependencies.'@types/node')"
         if ((Get-NodeMajor $have) -ne $nodeTarget) {
-            $nodeItems.Add("package.json devDependencies @types/node '$have' -> '$($tplPkg.devDependencies.'@types/node')'"); $nodeFiles.Add('package.json')
+            $wantTypes = if ($nodeRef) { $nodeRef.types } else { "$($tplPkg.devDependencies.'@types/node')" }
+            $nodeItems.Add("package.json devDependencies @types/node '$have' -> '$wantTypes'"); $nodeFiles.Add('package.json')
         }
     }
     $modTsBuild = Join-Path $ModuleDir 'tsconfig.build.json'
     if ($tplTsPreset -and (Test-Path $modTsBuild)) {
         $pm = [regex]::Match((Get-Content -Raw -LiteralPath $modTsBuild), $tsPresetRe)
         if ($pm.Success -and [int]$pm.Groups[1].Value -ne $nodeTarget) {
-            $nodeItems.Add("tsconfig.build.json extends $($pm.Value) -> $tplTsPreset"); $nodeFiles.Add('tsconfig.build.json')
+            $nodeItems.Add("tsconfig.build.json extends $($pm.Value) -> $(if ($nodeRef) { $nodeRef.tsPreset } else { $tplTsPreset })"); $nodeFiles.Add('tsconfig.build.json')
         }
     }
     $wfDir = Join-Path $ModuleDir '.github/workflows'
@@ -1430,6 +1460,7 @@ if ($null -ne $nodeTarget) {
             $tplNode = if (Test-Path $tplWf) {
                 @(Get-Content -LiteralPath $tplWf | Where-Object { $_ -match $nodeVersionRe } | ForEach-Object { ([regex]::Match($_, $nodeVersionRe)).Groups[2].Value.Trim() }) | Select-Object -First 1
             } else { $null }
+            if ($nodeRef) { $tplNode = $nodeRef.ci }
             if (-not $tplNode) { $tplNode = "$nodeTarget.x" }
             $lineNo = 0
             foreach ($line in @(Get-Content -LiteralPath $wf.FullName)) {
@@ -1458,10 +1489,18 @@ if ($null -ne $nodeTarget) {
             if ($null -ne $maj -and $maj -ne $nodeTarget) { $nodeItems.Add("$vf '$val' -> '$nodeTarget'"); $nodeFiles.Add($vf) }
         }
     }
+    # Node 26 on API 1.x needs @companion-module/tools 2.9.0 or later.
+    if ($nodeRef -and $pkg -and (Has-Prop $pkg 'devDependencies') -and (Has-Prop $pkg.devDependencies '@companion-module/tools')) {
+        $haveTools = "$($pkg.devDependencies.'@companion-module/tools')"
+        if ($haveTools -match '(\d+)\.(\d+)' -and ([int]$Matches[1] -lt 2 -or ([int]$Matches[1] -eq 2 -and [int]$Matches[2] -lt 9))) {
+            $nodeItems.Add("package.json devDependencies @companion-module/tools '$haveTools' -> '$($nodeRef.tools)' (Node 26 support)"); $nodeFiles.Add('package.json')
+        }
+    }
     if ($nodeItems.Count -gt 0) {
         $sev = if ($runtimeBehind) { 'Critical' } else { 'High' }
         $apiText = if ($baseInfo.apiLevel) { "API $($baseInfo.apiLevel) " } else { '' }
-        Add-Finding 'NODE-VERSION' $sev $nodeFiles[0] ("The ${apiText}template runs on Node $nodeTarget; update every place still on another version: " + ($nodeItems -join '; '))
+        $head = if ($nodeRef) { "The module runs on Node 26 (allowed on API 1.x from @companion-module/base 1.15.0, Companion 5.1.2+); update every place still on another version: " } else { "The ${apiText}template runs on Node $nodeTarget; update every place still on another version: " }
+        Add-Finding 'NODE-VERSION' $sev $nodeFiles[0] ($head + ($nodeItems -join '; '))
     }
 }
 

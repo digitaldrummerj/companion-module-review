@@ -1,6 +1,6 @@
 # Check scripts
 
-Copied from the `companion-module-review` plugin (version 1.14.0, skills repo commit `73404a0`), so
+Copied from the `companion-module-review` plugin (version 1.15.0, skills repo commit `d402377`), so
 the app runs without installing any plugin:
 
 - `validate-template.ps1`: compares a module with the official template

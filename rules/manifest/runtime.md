@@ -11,11 +11,11 @@ Companion starts the module with these settings. With the wrong ones it doesn't 
 
 ## Bad
 
-`"type": "node26"` in an API 2.0 module. Node 26 needs API 2.1 or later.
+`"type": "node26"` in an API 2.0 module. Node 26 needs API 2.1 or later, or `@companion-module/base` 1.15.0 or later on API 1.x (Companion 5.1.2+).
 
 ## Good
 
-`runtime` has the template's `type` and `api`, and `entrypoint` names a file that exists.
+`runtime` has the template's `type` and `api`, and `entrypoint` names a file that exists. An API 1.x module on base 1.15.0 or later may also use `"type": "node26"`.
 
 ## Not a finding
 

@@ -11,11 +11,11 @@ The module runs, builds or is checked on a different Node version than the templ
 
 ## Bad
 
-An API 2.1 module with `"type": "node22"` in its manifest, or a workflow that still uses Node 22.
+An API 2.1 module with `"type": "node22"` in its manifest, or a workflow that still uses Node 22. An API 1.x module on `"type": "node26"` whose `engines.node` still says `^22`.
 
 ## Good
 
-API 1.x and 2.0 use Node 22. API 2.1 and later use Node 26, in all of these places:
+API 1.x and 2.0 use Node 22. API 2.1 and later use Node 26. From `@companion-module/base` 1.15.0 (Companion 5.1.2+), an API 1.x module may use Node 26 instead, though its template stays on Node 22; then it needs `@companion-module/tools` 2.9.0 or later. Whichever it is, the same version in all of these places:
 
 - `runtime.type` in `companion/manifest.json`
 - `engines.node` and `@types/node` in `package.json`
@@ -27,4 +27,4 @@ Critical when the manifest is behind, high for the other places.
 
 ## How to fix
 
-Update every place listed above to the template's value.
+Update every place listed above to the value the finding names: the template's, or Node 26's for an API 1.x module on Node 26.
