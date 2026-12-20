@@ -1286,6 +1286,17 @@ dialog form > * + * {
 	left: 6px;
 	color: var(--orange);
 }
+.by-hand {
+	margin-top: 14px;
+}
+.by-hand summary {
+	cursor: pointer;
+	font-size: var(--small);
+	color: var(--muted);
+}
+.by-hand[open] summary {
+	margin-bottom: 10px;
+}
 .portal-steps ol {
 	display: grid;
 	gap: 16px;

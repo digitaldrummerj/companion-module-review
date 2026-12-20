@@ -1,8 +1,9 @@
-// Sending a review: commit and push it here, then the reviewer clicks in the portal.
+// Sending a review: commit and push it here, then Claude answers in the portal, in the reviewer's browser.
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { SEVERITIES, severityInfo } from '../shared/types.ts'
-import type { Delivery, Review } from '../shared/types.ts'
+import type { Delivery, PortalAction, Review } from '../shared/types.ts'
+import type { PortalAnswer, PortalResult } from './assign.ts'
 import { git, run } from './command.ts'
 import { findingIds, isApproved, renderReview } from './markdown.ts'
 import { buildOutcome, buildRun, fetchVersions, newestVersion, portalPage } from './portal.ts'
@@ -178,3 +179,63 @@ export async function refreshDelivery(store: ReviewStore, id: string, versions: 
 }
 
 export const readReviewText = (paths: Paths, review: Review): string => readFileSync(reviewPath(paths, review), 'utf8')
+
+/** Who clicks in the portal: Claude in the reviewer's browser, or a stand-in in tests. */
+export type PortalHand = (answer: PortalAnswer, onActivity: (text: string) => void) => Promise<PortalResult>
+
+const STATUS: Record<string, string> = { 'changes-requested': 'Changes requested', approved: 'Approved' }
+
+/**
+ * After the push: requests changes or approves in the portal, as the review's verdict says. It only acts
+ * while the version waits for review, and each call clicks at most once.
+ */
+export async function sendInPortal(
+	paths: Paths,
+	store: ReviewStore,
+	id: string,
+	hand: PortalHand,
+	versions: (m: string) => Promise<PortalVersion[]> = fetchVersions,
+	webUrl: (root: string) => Promise<string | null> = repoWebUrl,
+): Promise<void> {
+	const review = store.need(id)
+	const d = review.delivery
+	if (!d?.pushedAt || d.deliveredAt || d.portalAction?.state === 'running') return
+	const startedAt = new Date().toISOString()
+	const set = (a: Omit<PortalAction, 'startedAt'>) =>
+		store.update(id, (r) => {
+			r.delivery = { ...r.delivery, portalAction: { ...a, startedAt } }
+		})
+	set({ state: 'running', activity: 'Looking at the portal' })
+	try {
+		const status = newestVersion(await versions(review.module), review.tag)?.status ?? 'not found'
+		if (status !== 'PENDING') {
+			await refreshDelivery(store, id, versions)
+			return void set({ state: 'failed', problem: `The portal shows ${review.tag} as ${status.toLowerCase()}, not as waiting for review. Nothing was clicked.` })
+		}
+		const web = await webUrl(paths.root)
+		if (!web) throw new Error("The repository's address on GitHub isn't known, so there is no link to the review.")
+		const approve = isApproved(review)
+		const answer = await hand({ module: review.module, tag: review.tag, approve, message: portalMessage(review, `${web}/blob/${BRANCH}/reviews/${review.module}/${review.fileName}`) }, (activity) =>
+			store.update(id, (r) => {
+				if (r.delivery?.portalAction?.state === 'running') r.delivery.portalAction.activity = activity
+			}),
+		)
+		const wanted = approve ? 'approved' : 'changes-requested'
+		const already = answer.outcome === 'not-waiting' && new RegExp(STATUS[wanted]!, 'i').test(answer.status ?? '')
+		if (answer.outcome !== wanted && !already) {
+			const problem =
+				answer.outcome === 'not-waiting'
+					? `The portal already shows ${answer.status ?? 'another answer'} for ${review.tag}. Nothing was clicked.`
+					: (answer.problem ?? `The portal shows ${answer.status ?? 'something else'}.`)
+			return void set({ state: 'failed', problem })
+		}
+		set({ state: 'done' })
+		// The portal's API can take a little while to show the answer.
+		for (let i = 0; i < 6 && !store.need(id).delivery?.deliveredAt; i++) {
+			await new Promise((r) => setTimeout(r, i === 0 ? 0 : 5000))
+			await refreshDelivery(store, id, versions).catch(() => {})
+		}
+	} catch (e) {
+		set({ state: 'failed', problem: (e as Error).message })
+	}
+}

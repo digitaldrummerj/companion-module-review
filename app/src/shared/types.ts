@@ -255,6 +255,16 @@ export interface Delivery {
 	/** The reviewer sent it some other way and marked it as settled. */
 	settledByHand?: boolean
 	build?: { outcome: 'waiting' | 'published' | 'failed' | 'rejected'; logUrl?: string | null; checkedAt: string }
+	/** Claude clicking Request changes or Approve in your browser, after the push. */
+	portalAction?: PortalAction
+}
+
+export interface PortalAction {
+	state: 'running' | 'done' | 'failed'
+	startedAt: string
+	/** What Claude is doing right now. */
+	activity?: string
+	problem?: string
 }
 
 export interface Review {

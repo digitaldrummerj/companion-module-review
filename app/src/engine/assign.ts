@@ -1,5 +1,5 @@
-// Who reviews which module. The portal's API doesn't say and can't change it; only its web page can.
-// So Claude does it in the reviewer's own browser, where they are signed in to the portal.
+// Who reviews which module, and the answer to the maintainer. The portal's API can't do either; only its
+// web page can. So Claude does it in the reviewer's own browser, where they are signed in to the portal.
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AppSettings, PlanUsage } from '../shared/types.ts'
@@ -60,6 +60,58 @@ ${BROWSER}
 3. Look at the header again. When it shows ${user}, the outcome is "assigned". If not, try once more. If it still doesn't, the outcome is "failed", and "problem" says what you saw.
 
 Click those two buttons and nothing else. The same page has Approve, Request changes, Deprecate module and Add module notes: never click them. Leave "Keep me assigned after reviews" off. Find a button with find and click it by its reference, not by its position.`
+
+export interface PortalAnswer {
+	module: string
+	tag: string
+	approve: boolean
+	/** Empty: approve without a comment. */
+	message: string
+}
+
+export interface PortalResult {
+	/** not-waiting: the version had an answer already, so nothing was clicked. */
+	outcome: 'changes-requested' | 'approved' | 'not-waiting' | 'failed'
+	/** The version's status as the page shows it at the end. */
+	status: string | null
+	problem: string | null
+}
+
+const PORTAL_SCHEMA = {
+	type: 'object',
+	properties: { outcome: { enum: ['changes-requested', 'approved', 'not-waiting', 'failed'] }, status: orNull, problem: orNull },
+	required: ['outcome', 'status', 'problem'],
+}
+
+const paragraphs = (message: string) =>
+	message
+		.split(/\n{2,}/)
+		.map((p, i) => `   ${i + 1}. ${p.replace(/\s*\n\s*/g, ' ').trim()}`)
+		.join('\n')
+
+/** The same steps as the plugin's review-submit. */
+export const answerPrompt = (a: PortalAnswer, portal: string): string => {
+	const page = assignPage(a.module, portal)
+	const [button, title, after] = a.approve ? ['Approve', `Approve ${a.module} ${a.tag}?`, 'Approved'] : ['Request changes', `Request Changes for ${a.tag}`, 'Changes Requested']
+	const final = a.approve ? (a.message ? 'Approve with comments' : 'Approve') : 'Submit'
+	const text = a.approve
+		? a.message
+			? `Click into the comments box and type exactly: ${a.message}`
+			: 'Leave the comments box empty.'
+		: `Click into the text box and type these paragraphs exactly, with one Enter after each paragraph but the last:\n${paragraphs(a.message)}\n   Then take a screenshot and check that every paragraph is there, complete, with the whole link.`
+	return `${a.approve ? 'Approve' : 'Request changes for'} version ${a.tag} of the module "${a.module}" in the Bitfocus developer portal.
+
+${BROWSER}
+
+1. Open ${page} and wait until the Versions table is there. It loads a few seconds after the page.
+2. Find the row whose version is exactly ${a.tag}. Go by that text, never by position: the other rows have the same buttons. If there is no such row, the outcome is "failed". If its status says it already has an answer, such as Approved, Changes Requested, Rejected or Withdrawn, click nothing: the outcome is "not-waiting", with that status.
+3. In that row, click "${button}". The dialog that opens must be titled "${title}". If it names another module or version, close it with Cancel: the outcome is "failed".
+4. ${text}
+5. Click the dialog's "${final}" button.
+6. Open ${page} again, wait about 2 seconds, and read the status in the row for ${a.tag}. When it reads "${after}", the outcome is "${a.approve ? 'approved' : 'changes-requested'}". Otherwise it is "failed", and "problem" says what you saw. Put the status you read in "status".
+
+The final button emails the maintainer and can't be undone: click it at most once, also when something looks wrong afterwards. Never click Deprecate module, Add module notes, Edit, Assign reviewer, or anything in another row. Find buttons with find and click them by their reference, not by position.`
+}
 
 export interface AssignerOptions {
 	dataDir: string
@@ -146,6 +198,11 @@ export class Assigner {
 			this.busy.delete(module)
 			this.o.onChange()
 		}
+	}
+
+	/** Requests changes or approves in the portal, like the plugin's review-submit. Never retried: the click can't be undone. */
+	answer(a: PortalAnswer, signal?: AbortSignal, onActivity?: (text: string) => void): Promise<PortalResult> {
+		return this.ask<PortalResult>(answerPrompt(a, this.portal), PORTAL_SCHEMA, signal, onActivity)
 	}
 
 	private get portal(): string {

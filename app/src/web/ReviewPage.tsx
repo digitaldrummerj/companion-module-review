@@ -238,6 +238,21 @@ export function ReviewPage({ id, groups, workspace }: { id: string; groups: Modu
 							)}
 						</Banner>
 					)}
+					{d?.portalAction?.state === 'running' && !d.deliveredAt && (
+						<Banner kind="info">
+							Claude is {review.approved ? 'approving it' : 'requesting changes'} in the portal, in your browser{d.portalAction.activity ? `: ${d.portalAction.activity}` : '…'}
+						</Banner>
+					)}
+					{d?.portalAction?.state === 'failed' && !d.deliveredAt && (
+						<Banner kind="bad">
+							<b>Claude couldn't finish in the portal.</b> {d.portalAction.problem}
+							<span className="banner-actions">
+								<button type="button" onClick={() => setDialog('submit')}>
+									Try again or do it yourself
+								</button>
+							</span>
+						</Banner>
+					)}
 					{review.warnings.length > 0 && (
 						<Banner kind="warn">
 							{review.warnings.map((w) => (

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { Assigner } from '../src/engine/assign.ts'
+import { Assigner, answerPrompt } from '../src/engine/assign.ts'
 import { claudeArgs } from '../src/engine/claude.ts'
 import { DEFAULT_SETTINGS } from '../src/shared/types.ts'
 import { tempWorkspace, write } from './helpers.ts'
@@ -72,4 +72,33 @@ test('with the browser, Claude gets no files and no commands', () => {
 	assert.ok(args.includes('--chrome'))
 	assert.ok(!args.join(' ').includes('javascript') && !args.join(' ').includes('Read'))
 	assert.ok(!claudeArgs({ schema: {} }).includes('--chrome'))
+})
+
+test('answering in the portal: the right button, the dialog for this version, and the message as paragraphs', async () => {
+	const w = setUp(`export const answer = (_kind, prompt) =>
+	prompt.startsWith('Approve') ? { outcome: 'approved', status: 'Approved', problem: null } : { outcome: 'changes-requested', status: 'Changes Requested', problem: null }`)
+	try {
+		const a = w.open()
+		const message = 'Here are the findings: URL\n\nPlease fix the critical and high findings.\n\nNote: The findings are AI generated and human reviewed.'
+		assert.deepEqual(await a.answer({ module: 'acme-box', tag: 'v1.1.0', approve: false, message }), { outcome: 'changes-requested', status: 'Changes Requested', problem: null })
+		assert.equal((await a.answer({ module: 'acme-box', tag: 'v1.1.0', approve: true, message: '' })).outcome, 'approved')
+		assert.deepEqual(w.calls(), ['portal', 'portal'], 'never tried twice')
+	} finally {
+		w.remove()
+	}
+})
+
+test('the portal prompt names the row, the dialog and the final button', () => {
+	const changes = answerPrompt({ module: 'acme-box', tag: 'v1.1.0', approve: false, message: 'Here: URL\n\nPlease fix.\n\nNote: AI.' }, 'https://portal')
+	assert.match(changes, /^Request changes for version v1\.1\.0 of the module "acme-box"/)
+	assert.match(changes, /Open https:\/\/portal\/modules\/companion-connection\/manage\/acme-box/)
+	assert.match(changes, /must be titled "Request Changes for v1\.1\.0"/)
+	assert.match(changes, /   1\. Here: URL\n   2\. Please fix\.\n   3\. Note: AI\./)
+	assert.match(changes, /Click the dialog's "Submit" button/)
+	assert.match(changes, /click it at most once/)
+	const approve = answerPrompt({ module: 'acme-box', tag: 'v1.1.0', approve: true, message: 'Approved. A few optional suggestions are here: URL' }, 'https://portal')
+	assert.match(approve, /must be titled "Approve acme-box v1\.1\.0\?"/)
+	assert.match(approve, /type exactly: Approved\. A few optional suggestions are here: URL/)
+	assert.match(approve, /"Approve with comments" button/)
+	assert.match(answerPrompt({ module: 'acme-box', tag: 'v1.1.0', approve: true, message: '' }, 'https://portal'), /Leave the comments box empty\.[\s\S]*"Approve" button/)
 })

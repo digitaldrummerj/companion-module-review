@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { blockingIds, commitAndPush, commitMessage, planSubmit, portalMessage, refreshDelivery } from '../src/engine/delivery.ts'
+import type { PortalAnswer, PortalResult } from '../src/engine/assign.ts'
+import { blockingIds, commitAndPush, commitMessage, planSubmit, portalMessage, refreshDelivery, sendInPortal } from '../src/engine/delivery.ts'
+import type { PortalHand } from '../src/engine/delivery.ts'
 import type { PortalVersion } from '../src/engine/portal.ts'
 import { writeReviewFile } from '../src/engine/reviewfile.ts'
 import { ReviewStore } from '../src/engine/store.ts'
@@ -119,4 +121,94 @@ test('commit and portal texts', () => {
 	assert.match(portalMessage(review(), 'URL'), /^Here are the findings: URL\n\nPlease fix/)
 	assert.match(portalMessage(review(), 'URL'), /AI generated and human reviewed\. There may be things the AI pointed out that do not make sense to implement or change\.$/)
 	assert.ok(!portalMessage(review(), 'URL').includes('Slack'))
+})
+
+const github = async () => 'https://github.com/acme/reviews'
+
+test('after the push, the portal gets the answer the verdict calls for, once, and only while the version waits', async () => {
+	const w = setUp()
+	try {
+		const id = review().id
+		const asked: PortalAnswer[] = []
+		const hand =
+			(result: PortalResult): PortalHand =>
+			async (answer, onActivity) => {
+				asked.push(answer)
+				onActivity('Clicking Request changes')
+				return result
+			}
+		await sendInPortal(w.paths, w.store, id, hand({ outcome: 'changes-requested', status: 'Changes Requested', problem: null }), portal('PENDING'), github)
+		assert.equal(asked.length, 0, 'not pushed yet: nothing to answer')
+
+		await commitAndPush(w.paths, w.store, id, portal('PENDING'))
+		let calls = 0
+		const thenAnswered = async () => (calls++ === 0 ? portal('PENDING')() : portal('REJECTED')())
+		await sendInPortal(w.paths, w.store, id, hand({ outcome: 'changes-requested', status: 'Changes Requested', problem: null }), thenAnswered, github)
+		assert.equal(asked.length, 1)
+		assert.equal(asked[0]!.approve, false)
+		assert.match(asked[0]!.message, /^Here are the findings: https:\/\/github\.com\/acme\/reviews\/blob\/main\/reviews\/acme-box\/review-acme-box-v1\.1\.0-20261210-100000\.md\n\nPlease fix/)
+		const d = w.store.need(id).delivery!
+		assert.equal(d.portalAction!.state, 'done')
+		assert.ok(d.deliveredAt, 'the portal list shows the answer')
+
+		await sendInPortal(w.paths, w.store, id, hand({ outcome: 'changes-requested', status: null, problem: null }), portal('REJECTED'), github)
+		assert.equal(asked.length, 1, 'delivered: never a second time')
+	} finally {
+		w.remove()
+	}
+})
+
+test("the portal isn't touched when the version has an answer already, and a failure says what happened", async () => {
+	const w = setUp()
+	try {
+		const id = review().id
+		await commitAndPush(w.paths, w.store, id, portal('PENDING'))
+		let called = 0
+		const failing: PortalHand = async () => {
+			called++
+			return { outcome: 'failed', status: 'Pending', problem: 'The dialog named another version.' }
+		}
+		await sendInPortal(w.paths, w.store, id, failing, portal('PENDING'), github)
+		assert.deepEqual([w.store.need(id).delivery!.portalAction!.state, w.store.need(id).delivery!.portalAction!.problem], ['failed', 'The dialog named another version.'])
+
+		const answered: PortalHand = async () => ({ outcome: 'not-waiting', status: 'Withdrawn', problem: null })
+		await sendInPortal(w.paths, w.store, id, answered, portal('PENDING'), github)
+		assert.match(w.store.need(id).delivery!.portalAction!.problem!, /already shows Withdrawn.*Nothing was clicked/)
+
+		const before = called
+		await sendInPortal(w.paths, w.store, id, failing, portal('APPROVED'), github)
+		assert.equal(called, before, 'approved in the meantime: no click')
+	} finally {
+		w.remove()
+	}
+})
+
+test('an approved review is approved in the portal, with the link when it has suggestions', async () => {
+	const w = setUp()
+	try {
+		const id = review().id
+		w.store.update(id, (r) => {
+			for (const f of r.findings) f.severity = 'low'
+		})
+		writeReviewFile(w.paths, w.store, id)
+		await commitAndPush(w.paths, w.store, id, portal('PENDING'))
+		const asked: PortalAnswer[] = []
+		let calls = 0
+		await sendInPortal(
+			w.paths,
+			w.store,
+			id,
+			async (answer) => {
+				asked.push(answer)
+				return { outcome: 'approved', status: 'Approved', problem: null }
+			},
+			async () => (calls++ === 0 ? portal('PENDING')() : portal('APPROVED')()),
+			github,
+		)
+		assert.equal(asked[0]!.approve, true)
+		assert.match(asked[0]!.message, /^Approved\. A few optional suggestions are here: https:\/\/github\.com\/acme\/reviews\/blob\/main\/reviews\/acme-box\//)
+		assert.equal(w.store.need(id).delivery!.portalAction!.state, 'done')
+	} finally {
+		w.remove()
+	}
 })

@@ -37,15 +37,17 @@ if (args.includes('--include-partial-messages')) {
 }
 const kind = /^Make \S+ the reviewer/.test(prompt)
 	? 'assign'
-	: /^Read who reviews/.test(prompt)
-		? 'reviewers'
-		: /^Several reviewers looked/.test(prompt)
-			? 'merge'
-			: /^Another reviewer reported/m.test(prompt)
-				? 'verify'
-				: /previous-review\.md\) is our review|previous-review\.md is our review/.test(prompt)
-					? 'follow-up'
-					: (/^# Your part: (.+)$/m.exec(prompt)?.[1] ?? 'unknown')
+	: /^(Approve|Request changes for) version /.test(prompt)
+		? 'portal'
+		: /^Read who reviews/.test(prompt)
+			? 'reviewers'
+			: /^Several reviewers looked/.test(prompt)
+				? 'merge'
+				: /^Another reviewer reported/m.test(prompt)
+					? 'verify'
+					: /previous-review\.md\) is our review|previous-review\.md is our review/.test(prompt)
+						? 'follow-up'
+						: (/^# Your part: (.+)$/m.exec(prompt)?.[1] ?? 'unknown')
 appendFileSync(join(dir, 'calls.log'), `${kind}\n`)
 const { answer } = await import(pathToFileURL(join(dir, existsSync(join(dir, 'answer2.mjs')) ? 'answer2.mjs' : 'answer.mjs')).href)
 const a = await answer(kind, prompt)
@@ -60,5 +62,5 @@ print({
 	type: 'result',
 	subtype: 'success',
 	is_error: false,
-	structured_output: ['verify', 'follow-up', 'merge', 'assign', 'reviewers'].includes(kind) ? { ...(kind === 'merge' ? { groups: [] } : {}), ...a } : { findings: [], checked, ...a },
+	structured_output: ['verify', 'follow-up', 'merge', 'assign', 'reviewers', 'portal'].includes(kind) ? { ...(kind === 'merge' ? { groups: [] } : {}), ...a } : { findings: [], checked, ...a },
 })

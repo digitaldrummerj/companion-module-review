@@ -2,7 +2,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { Assigner } from '../engine/assign.ts'
 import { Chats } from '../engine/chat.ts'
-import { commitAndPush, isWaitingForPortal, planSubmit, refreshDelivery, repoWebUrl } from '../engine/delivery.ts'
+import { commitAndPush, isWaitingForPortal, planSubmit, refreshDelivery, repoWebUrl, sendInPortal } from '../engine/delivery.ts'
+import type { PortalHand } from '../engine/delivery.ts'
 import { addDismissal, addFinding, confirmFinding, dropFinding, editAssumption, moveFinding, patchFinding, resetFinding, restoreFinding, setRule } from '../engine/edits.ts'
 import type { FindingPatch } from '../engine/edits.ts'
 import { git, run } from '../engine/command.ts'
@@ -60,6 +61,19 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 		claudeCommand: options.claudeCommand,
 		portal: options.portal,
 	})
+	const answerInPortal: PortalHand = (answer, onActivity) => assigner.answer(answer, undefined, onActivity)
+	// Claude was in the portal when the app closed. Whether it clicked is for the reviewer to look at.
+	for (const r of store.all()) {
+		if (r.delivery?.portalAction?.state !== 'running') continue
+		store.update(r.id, (x) => {
+			x.delivery!.portalAction = {
+				...x.delivery!.portalAction!,
+				state: 'failed',
+				activity: undefined,
+				problem: 'The app was closed while Claude was in the portal. Look at the portal before you try again.',
+			}
+		})
+	}
 	const runner = new Runner({
 		paths,
 		store,
@@ -362,10 +376,19 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 		if (submitting) throw new HttpError(409, 'Another review is being sent')
 		submitting = true
 		try {
-			return view(await commitAndPush(paths, store, r.id))
+			const pushed = await commitAndPush(paths, store, r.id)
+			if (pushed.delivery?.pushedAt) void sendInPortal(paths, store, r.id, answerInPortal)
+			return view(store.need(r.id))
 		} finally {
 			submitting = false
 		}
+	})
+	/** Requests changes or approves in the portal: after a push that couldn't do it, or to try again. */
+	app.on('POST', '/api/reviews/:id/portal/send', ({ params }) => {
+		const r = editable(params.id!)
+		if (!r.delivery?.pushedAt) throw new HttpError(409, 'Submit the review first')
+		void sendInPortal(paths, store, r.id, answerInPortal)
+		return view(store.need(r.id))
 	})
 	app.on('POST', '/api/reviews/:id/portal', async ({ params }) => {
 		await refreshDelivery(store, params.id!)
