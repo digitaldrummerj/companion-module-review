@@ -13,6 +13,7 @@ import { discardReview, hash, loadReviewFile, writeReviewFile } from '../engine/
 import { loadGroups, loadRules, loadSettings, resolveRules } from '../engine/rules.ts'
 import { Runner } from '../engine/runner.ts'
 import { ReviewStore, readJson, writeFileSafely } from '../engine/store.ts'
+import { addMissingTemplateSources } from '../engine/templates.ts'
 import { buildGroups } from '../engine/threads.ts'
 import { changeTracker, listReviewFiles, readTracker, withRow } from '../engine/tracker.ts'
 import type { ReviewFile } from '../engine/tracker.ts'
@@ -70,6 +71,7 @@ export function addApi(app: App, paths: Paths, options: { claudeCommand?: string
 	})
 	store.on('change', (r) => app.send({ type: 'review', id: r.id }))
 	store.on('removed', (id) => app.send({ type: 'removed', id }))
+	void addMissingTemplateSources(store, (id) => writeReviewFile(paths, store, id)).catch((e: Error) => console.error(`Template links: ${e.message}`))
 
 	// ── Workspace and queue ────────────────────────────────────────────────────
 

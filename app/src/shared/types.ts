@@ -195,6 +195,19 @@ export interface PriorFinding {
 	findingUid?: string
 }
 
+/** A template on GitHub, at the commit a review compared against. */
+export interface TemplateSource {
+	/** e.g. https://github.com/bitfocus/companion-module-template-ts */
+	repo: string
+	/** The full commit id. */
+	commit: string
+	/** Every file of the template at that commit. */
+	files: string[]
+}
+
+/** Script results of the build step. Everything else from a script comes from comparing with the template. */
+export const BUILD_CHECKS = ['BUILD-INSTALL', 'BUILD-PACKAGE', 'LINT', 'TEST-FAIL']
+
 export interface ModuleFacts {
 	language: 'TS' | 'JS'
 	apiLevel: string
@@ -207,8 +220,8 @@ export interface ModuleFacts {
 	repoWebUrl: string | null
 	reviewCommit: string | null
 	sourceLinkBase: string | null
-	template?: { name: string; sha: string; date: string; pinned: boolean; dir: string }
-	yarnrcTemplate?: { name: string; sha: string; date: string }
+	template?: { name: string; sha: string; date: string; pinned: boolean; dir: string; source?: TemplateSource }
+	yarnrcTemplate?: { name: string; sha: string; date: string; source?: TemplateSource }
 }
 
 export type StepStatus = 'waiting' | 'running' | 'done' | 'failed' | 'skipped'

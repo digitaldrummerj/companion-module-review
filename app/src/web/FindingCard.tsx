@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { describeTemplateLinks, templateLinks } from '../shared/templatelinks.ts'
 import { SEVERITIES, severityInfo } from '../shared/types.ts'
 import type { Finding, Severity } from '../shared/types.ts'
 import { api } from './api.ts'
@@ -107,6 +108,7 @@ export function FindingCard({
 }) {
 	const id = review.ids[f.uid]
 	const info = severityInfo(f.severity)
+	const templates = f.body === undefined ? templateLinks(f, review.facts) : []
 	const [open, setOpen] = useState(true)
 	const [dropping, setDropping] = useState(false)
 	const [menu, setMenu] = useState(false)
@@ -219,10 +221,12 @@ export function FindingCard({
 								{f.source.kind === 'script' ? <pre className="message">{f.whyItHappens}</pre> : <Markdown text={f.whyItHappens} />}
 							</section>
 						)}
+						{f.severity === 'note' && templates.length > 0 && <TemplateLine text={describeTemplateLinks(templates)} />}
 						{f.severity !== 'note' && (
 							<>
 								{text('whyItHappens', 'Why it happens', 'Add the cause')}
 								{f.locations.length > 0 && <p className="where">{where(f, review)}</p>}
+								{templates.length > 0 && <TemplateLine text={describeTemplateLinks(templates)} />}
 								{f.evidence.map((e, i) => (
 									<pre key={i} className="evidence">
 										<code>{numbered(e.code, e.file ? e.line : undefined)}</code>
@@ -246,6 +250,16 @@ export function FindingCard({
 				/>
 			)}
 		</article>
+	)
+}
+
+function TemplateLine({ text }: { text: string }) {
+	return (
+		<p className="where">
+			<span>
+				Template: <Markdown text={text} inline />
+			</span>
+		</p>
 	)
 }
 

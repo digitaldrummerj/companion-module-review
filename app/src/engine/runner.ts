@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { OLD_TEMPLATE, severityInfo } from '../shared/types.ts'
+import { BUILD_CHECKS, OLD_TEMPLATE, severityInfo } from '../shared/types.ts'
 import type { AppSettings, CodeLocation, Finding, PlanUsage, PriorFinding, Review, RunStep, Scope } from '../shared/types.ts'
 import { FOLLOW_UP_SCHEMA, MERGE_SCHEMA, PASS_SCHEMA, VERIFY_SCHEMA, applyMerge, applyVerdict, followUpPrompt, mergePrompt, passPrompt, readPassAnswer, verifyPrompt } from './ai.ts'
 import type { AssignResult } from './assign.ts'
@@ -21,6 +21,7 @@ import { writeReviewFile } from './reviewfile.ts'
 import { loadGroups, loadRules, loadSettings, resolveRules, ruleForCheck } from './rules.ts'
 import { readJson, writeFileSafely } from './store.ts'
 import type { ReviewStore } from './store.ts'
+import { withTemplateSources } from './templates.ts'
 import { fileNameFor, listReviewFiles, sameTag } from './tracker.ts'
 import { assertModuleName, assertTag } from './workspace.ts'
 import type { Paths } from './workspace.ts'
@@ -378,11 +379,12 @@ export class Runner {
 				throw new Error(`${OLD_TEMPLATE}, so the comparison would be wrong. Update the templates and resume. ${t.freshnessMessage}`)
 			}
 			const hits = await refineHits(t.hits, data.moduleDir, t.templateDir, rulesNow())
+			const found = await withTemplateSources(t)
 			if (r.facts!.apiAmbiguous)
 				hits.push({ check: 'API-AMBIGUOUS', severity: 'medium', file: 'package.json', message: 'No lockfile entry says which version of `@companion-module/base` is installed.' })
 			return this.addHits('template', hits, rulesNow(), (x) => {
-				x.facts = { ...x.facts!, template: t.template, yarnrcTemplate: t.yarnrcTemplate }
-				x.warnings = [...new Set([...x.warnings, ...t.warnings])]
+				x.facts = { ...x.facts!, template: found.template, yarnrcTemplate: found.yarnrcTemplate }
+				x.warnings = [...new Set([...x.warnings, ...t.warnings, ...found.warnings])]
 			})
 		})
 
@@ -742,7 +744,6 @@ export class Runner {
 }
 
 const ASSIGN = 'Assign you in the portal'
-const BUILD_CHECKS = ['BUILD-INSTALL', 'BUILD-PACKAGE', 'LINT', 'TEST-FAIL']
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
 
 export function overlaps(a: CodeLocation[], b: CodeLocation[], slack: number): boolean {

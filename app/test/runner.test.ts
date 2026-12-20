@@ -12,6 +12,7 @@ import { ReviewStore } from '../src/engine/store.ts'
 import { DEFAULT_SETTINGS } from '../src/shared/types.ts'
 import type { Finding, Review } from '../src/shared/types.ts'
 import { canRunChecks, finding, review, sh, tempWorkspace, write } from './helpers.ts'
+import { templateLinks } from '../src/shared/templatelinks.ts'
 
 process.env.COMPANION_SKIP_TEMPLATE_FRESHNESS = '1'
 
@@ -107,6 +108,11 @@ test('a whole review: checks, AI passes, second opinion, file and tracker row', 
 		assert.equal(by('Something else').ruleId, 'open/unlisted')
 		assert.deepEqual([by('Something else').droppedBy, by('Something else').dropReason], ['merge', 'Same problem as "Deleted connections keep polling"'])
 		assert.ok(r.findings.some((f) => f.ruleId === 'template/required-files' && f.status === 'open'))
+		assert.match(r.facts!.template!.source!.repo, /^https:\/\/github\.com\/bitfocus\/companion-module-template-(js|ts)$/)
+		for (const f of r.findings.filter((x) => x.status === 'open' && (x.ruleId.startsWith('template/') || x.ruleId.startsWith('package/')))) {
+			assert.ok(templateLinks(f, r.facts).length > 0, `no link to the template: ${f.title}`)
+		}
+		assert.ok(!r.warnings.some((w) => w.includes('no links to the template')), r.warnings.join('\n'))
 		assert.ok(
 			r.findings.some((f) => f.ruleId === 'package/version'),
 			'package.json still says 1.0.0',
@@ -115,6 +121,7 @@ test('a whole review: checks, AI passes, second opinion, file and tracker row', 
 
 		const md = readFileSync(join(w.paths.reviews, 'acme-box', r.fileName), 'utf8')
 		assert.match(md, /Deleted connections keep polling/)
+		assert.match(md, /- \*\*Template:\*\* \[`[^`]+`\]\(https:\/\/github\.com\/bitfocus\/companion-module-template-\w+\/blob\/[0-9a-f]{40}\//)
 		assert.ok(!md.includes('Wrong claim') && !md.includes(w.dir), 'no dropped findings and no local folders')
 		assert.deepEqual(r.lint, [])
 		assert.match(readFileSync(w.paths.tracker, 'utf8'), /\| ✅ \| other-module .*\n\| ⬜ \| acme-box \| v1\.1\.0 \|/)

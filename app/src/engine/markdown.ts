@@ -2,8 +2,9 @@
 import { randomUUID } from 'node:crypto'
 import { applyFixes } from 'markdownlint'
 import { lint } from 'markdownlint/sync'
+import { describeTemplateLinks, templateLinks } from '../shared/templatelinks.ts'
 import { SEVERITIES, severityInfo } from '../shared/types.ts'
-import type { Assumption, Evidence, Finding, LintIssue, Review, Severity } from '../shared/types.ts'
+import type { Assumption, Evidence, Finding, LintIssue, Review, Severity, TemplateSource } from '../shared/types.ts'
 
 const BLANK = /\n{3,}/g
 
@@ -93,10 +94,12 @@ function findingBlock(f: Finding, review: Review, ids: Map<string, string>): str
 	if (f.body !== undefined) return `${head}\n\n${f.body}`
 	const blocking = severityInfo(f.severity).blocking
 	const assumptions = review.assumptions.map((a, i) => (a.findings.includes(f.uid) ? `A${i + 1}` : '')).filter(Boolean)
+	const templates = templateLinks(f, review.facts)
 	const meta = [
 		`- **Source:** ${sourceLine(f)}`,
 		f.classification && `- **Classification:** ${CLASSIFICATION[f.classification]}`,
 		f.locations.length > 0 && `- **File:** ${sourceLinks(f, review.facts?.sourceLinkBase)}`,
+		templates.length > 0 && `- **Template:** ${describeTemplateLinks(templates)}`,
 		assumptions.length > 0 && `- **Assumptions:** [${assumptions.join(', ')}](#-assumptions-to-confirm)`,
 	]
 	const showEvidence = f.evidence.length > 0 && (blocking || f.source.kind !== 'ai')
@@ -113,10 +116,14 @@ function findingBlock(f: Finding, review: Review, ids: Map<string, string>): str
 		.join('\n\n')
 }
 
-const noteText = (f: Finding): string => {
+const sentence = (s: string) => s.replace(/([^.!?:])$/, '$1.')
+
+const noteText = (f: Finding, review: Review): string => {
 	if (f.body !== undefined) return f.body
 	const more = f.source.kind === 'script' ? '' : f.whatGoesWrong.replace(/\s+/g, ' ').trim()
-	return more ? `${f.title.replace(/([^.!?:])$/, '$1.')} ${more}` : f.title
+	const text = more ? `${sentence(f.title)} ${more}` : f.title
+	const templates = templateLinks(f, review.facts)
+	return templates.length > 0 ? `${sentence(text)} Template: ${describeTemplateLinks(templates)}.` : text
 }
 
 const PRIOR = { fixed: 'fixed', 'still-open': 'still open', 'no-longer-applies': 'no longer applies', 'cannot-tell': "couldn't be checked" } as const
@@ -126,6 +133,8 @@ const cell = (s: string) =>
 		.replace(/\s+/g, ' ')
 		.replace(/(?<!\\)\|/g, '\\|')
 		.trim()
+
+const atCommit = (label: string, source: TemplateSource | undefined) => (source ? `[${label}](${source.repo}/tree/${source.commit})` : label)
 
 function metaTable(review: Review): string {
 	if (review.imported) return review.imported.meta.trim()
@@ -139,7 +148,7 @@ function metaTable(review: Review): string {
 		[
 			'Template',
 			f?.template &&
-				`\`${f.template.name}\` @ \`${f.template.sha}\` (${f.template.date}${f.template.pinned ? ', pinned' : ''})${f.yarnrcTemplate ? ` · \`.yarnrc.yml\` from \`${f.yarnrcTemplate.name}\` @ \`${f.yarnrcTemplate.sha}\` (${f.yarnrcTemplate.date})` : ''}`,
+				`${atCommit(`\`${f.template.name}\` @ \`${f.template.sha}\``, f.template.source)} (${f.template.date}${f.template.pinned ? ', pinned' : ''})${f.yarnrcTemplate ? ` · \`.yarnrc.yml\` from ${atCommit(`\`${f.yarnrcTemplate.name}\` @ \`${f.yarnrcTemplate.sha}\``, f.yarnrcTemplate.source)} (${f.yarnrcTemplate.date})` : ''}`,
 		],
 		[
 			'Scope',
@@ -168,7 +177,7 @@ export function renderReview(review: Review): string {
 	const rest = numbered.filter((f) => !severityInfo(f.severity).blocking)
 	const notes = open.filter((f) => f.severity === 'note')
 	const topNotes = notes.filter((f) => f.noteAtTop)
-	const endNotes = notes.filter((f) => !f.noteAtTop).map((f) => `- ${noteText(f)}`)
+	const endNotes = notes.filter((f) => !f.noteAtTop).map((f) => `- ${noteText(f, review)}`)
 	if (review.followUp && review.followUp.findings.length > 0) {
 		endNotes.push(
 			`- Findings of the ${review.followUp.tag} review:`,
@@ -186,7 +195,7 @@ export function renderReview(review: Review): string {
 		blocking.length > 0 && `### Blocking\n\n${blocking.map(item).join('\n')}`,
 		rest.length > 0 && `### Non-blocking\n\n${rest.map(item).join('\n')}`,
 		(topNotes.length > 0 || endNotes.length > 0) &&
-			`### Notes\n\n${[...topNotes.map((f) => `- ${noteText(f)}`), ...(endNotes.length > 0 ? ['- [📝 Additional Notes](#-additional-notes)'] : [])].join('\n')}`,
+			`### Notes\n\n${[...topNotes.map((f) => `- ${noteText(f, review)}`), ...(endNotes.length > 0 ? ['- [📝 Additional Notes](#-additional-notes)'] : [])].join('\n')}`,
 	].filter(Boolean)
 
 	const parts = [
