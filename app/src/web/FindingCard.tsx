@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { describeTemplateLinks, templateLinks } from '../shared/templatelinks.ts'
-import { SEVERITIES, severityInfo } from '../shared/types.ts'
+import { SEVERITIES, aboutMissingFile, severityInfo } from '../shared/types.ts'
 import type { Finding, Severity } from '../shared/types.ts'
 import { api } from './api.ts'
 import type { ReviewView } from './api.ts'
@@ -16,7 +16,7 @@ function where(f: Finding, review: ReviewView) {
 		const lines = l.line ? `#L${l.line}${l.endLine && l.endLine !== l.line ? `-L${l.endLine}` : ''}` : ''
 		return (
 			<span key={i}>
-				{base && !l.file.startsWith('/') ? (
+				{base && !l.file.startsWith('/') && !aboutMissingFile(f) ? (
 					<a href={`${base}/${l.file.split('/').map(encodeURIComponent).join('/')}${lines}`} target="_blank" rel="noopener noreferrer">
 						{label}
 					</a>

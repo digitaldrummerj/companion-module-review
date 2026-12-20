@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { anchor, findingIds, lintReview, parseReview, renderReview, splitBody } from '../src/engine/markdown.ts'
-import type { Finding, Review } from '../src/shared/types.ts'
+import type { Finding, ModuleFacts, Review } from '../src/shared/types.ts'
 
 const finding = (over: Partial<Finding>): Finding => ({
 	uid: over.title ?? 'x',
@@ -121,4 +121,19 @@ test('the parts of an older finding', () => {
 	assert.equal(p.whyItHappens, 'Because.')
 	assert.match(p.howToFix, /^do it\n\n```ts\nx\n```$/)
 	assert.deepEqual([p.scripted, p.files], [true, ['src/a.ts']])
+})
+
+test("a missing file isn't linked to the module's repository, where it doesn't exist", () => {
+	const facts = { sourceLinkBase: 'https://github.com/acme/box/blob/abc' } as ModuleFacts
+	const md = renderReview(
+		review(
+			[
+				finding({ title: 'Missing', source: { kind: 'script', detail: 'FILE-MISSING' }, locations: [{ file: '.gitattributes' }] }),
+				finding({ title: 'Differs', source: { kind: 'script', detail: 'CONFIG-DIFF' }, locations: [{ file: '.prettierignore' }] }),
+			],
+			{ facts },
+		),
+	)
+	assert.match(md, /- \*\*File:\*\* `\.gitattributes`\n/)
+	assert.match(md, /- \*\*File:\*\* \[`\.prettierignore`\]\(https:\/\/github\.com\/acme\/box\/blob\/abc\/\.prettierignore\)/)
 })

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { applyFixes } from 'markdownlint'
 import { lint } from 'markdownlint/sync'
 import { describeTemplateLinks, templateLinks } from '../shared/templatelinks.ts'
-import { SEVERITIES, severityInfo } from '../shared/types.ts'
+import { SEVERITIES, aboutMissingFile, severityInfo } from '../shared/types.ts'
 import type { Assumption, Evidence, Finding, LintIssue, Review, Severity, TemplateSource } from '../shared/types.ts'
 
 const BLANK = /\n{3,}/g
@@ -65,7 +65,7 @@ export function sourceLinks(f: Finding, base: string | null | undefined): string
 	return f.locations
 		.map((l) => {
 			const label = `${l.file}${l.line ? `:${l.line}${l.endLine && l.endLine !== l.line ? `-${l.endLine}` : ''}` : ''}`
-			if (!base || l.file.startsWith('/')) return `\`${label}\``
+			if (!base || l.file.startsWith('/') || aboutMissingFile(f)) return `\`${label}\``
 			const lines = l.line ? `#L${l.line}${l.endLine && l.endLine !== l.line ? `-L${l.endLine}` : ''}` : ''
 			return `[\`${label}\`](${base}/${l.file.split('/').map(encodeURIComponent).join('/')}${lines})`
 		})

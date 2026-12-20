@@ -55,10 +55,10 @@ export async function withTemplateSources(facts: Templates): Promise<Templates &
 	return { template, yarnrcTemplate, warnings }
 }
 
-const sent = (r: Review) => !!(r.delivery?.commit || r.delivery?.deliveredAt || r.delivery?.settledByHand)
+export const sent = (r: Review): boolean => !!(r.delivery?.commit || r.delivery?.deliveredAt || r.delivery?.settledByHand)
 
 /** Reviews made before findings had template links get them, unless they were sent already. */
-export async function addMissingTemplateSources(store: ReviewStore, written: (id: string) => void): Promise<void> {
+export async function addMissingTemplateSources(store: ReviewStore): Promise<void> {
 	for (const r of store.all()) {
 		if (!r.facts?.template || r.facts.template.source || sent(r) || r.runStatus === 'running' || r.runStatus === 'queued') continue
 		const found = await withTemplateSources(r.facts)
@@ -66,6 +66,5 @@ export async function addMissingTemplateSources(store: ReviewStore, written: (id
 			x.facts = { ...x.facts!, template: found.template, yarnrcTemplate: found.yarnrcTemplate }
 			x.warnings = [...new Set([...x.warnings, ...found.warnings])]
 		})
-		written(r.id)
 	}
 }

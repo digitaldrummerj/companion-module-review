@@ -205,6 +205,9 @@ export interface TemplateSource {
 	files: string[]
 }
 
+/** A finding about a file the module doesn't have: its places name the file, but there's nothing to link to. */
+export const aboutMissingFile = (f: Pick<Finding, 'source'>): boolean => f.source.kind === 'script' && f.source.detail === 'FILE-MISSING'
+
 /** Script results of the build step. Everything else from a script comes from comparing with the template. */
 export const BUILD_CHECKS = ['BUILD-INSTALL', 'BUILD-PACKAGE', 'LINT', 'TEST-FAIL']
 
