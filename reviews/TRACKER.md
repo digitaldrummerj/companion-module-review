@@ -317,3 +317,4 @@ Track completed reviews and whether feedback has been submitted to the module ma
 | ✅ | micassign-consolesync | v0.1.7 | 2026-12-17 | [review](micassign-consolesync/review-micassign-consolesync-v0.1.7-20261217-154334.md) |
 | ✅ | waves-lv1 | v2.1.3 | 2026-12-17 | [review](waves-lv1/review-waves-lv1-v2.1.3-20261217-154334.md) |
 | ✅ | rme-totalmix | v1.2.0 | 2026-12-17 | [review](rme-totalmix/review-rme-totalmix-v1.2.0-20261217-154334.md) |
+| ✅ | obsidiancontrol-onyx | v2.1.1 | 2026-12-17 | [review](obsidiancontrol-onyx/review-obsidiancontrol-onyx-v2.1.1-20261217-154334.md) |
